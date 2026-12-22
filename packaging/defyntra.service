@@ -1,0 +1,36 @@
+[Unit]
+Description=Defyntra website watcher
+Documentation=https://github.com/fzihak/defyntra
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/sbin/defyntra watch
+Restart=on-failure
+RestartSec=30
+
+# The watcher only reads the site and writes its own state. Freeze and rewind
+# run from the command line, never from this service.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/defyntra
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+# Guard problems must never slow down the site.
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target
