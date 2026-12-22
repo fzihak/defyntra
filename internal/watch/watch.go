@@ -16,6 +16,7 @@ import (
 	"github.com/fzihak/defyntra/internal/config"
 	"github.com/fzihak/defyntra/internal/fsx"
 	"github.com/fzihak/defyntra/internal/notify"
+	"github.com/fzihak/defyntra/internal/offsite"
 	"github.com/fzihak/defyntra/internal/store"
 	"github.com/fzihak/defyntra/internal/tree"
 )
@@ -78,6 +79,7 @@ type Watcher struct {
 	cache map[tree.Path]*tree.Entry
 	seen  map[string]bool
 	fails string
+	late  time.Time // when the last warning about old backups was sent
 }
 
 // New returns a watcher that continues where the last one stopped.
@@ -276,6 +278,20 @@ func (w *Watcher) tick(ctx context.Context) {
 	}
 	if inc != nil {
 		log.Print(inc.Text(20))
+	}
+	if s := offsite.Overdue(w.c, time.Now()); s == "" {
+		w.late = time.Time{}
+	} else if time.Since(w.late) > 24*time.Hour {
+		log.Print("BACKUP: ", s)
+		var err error
+		if notify.Enabled(w.c.Telegram) {
+			err = notify.Send(ctx, w.c.Telegram, "Defyntra backup problem: "+s)
+		}
+		if err != nil {
+			log.Printf("alert not sent, will retry: %v", err)
+		} else {
+			w.late = time.Now()
+		}
 	}
 	if !notify.Enabled(w.c.Telegram) {
 		return
