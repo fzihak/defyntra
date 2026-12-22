@@ -28,6 +28,8 @@ systemctl enable --now defyntra
 say "deploy is not an attack"
 defyntra deploy -- sh -c "echo '<?php echo \"shop v2\";' > $S/index.php"
 sleep 7; [ "$(defyntra incidents | wc -l)" = 0 ] || fail "a deploy raised an alarm"
+defyntra deploy -- sh -c "echo '<?php echo \"new page\";' > $S/new.php"
+[ "$(web new.php)" = "new page" ] || fail "the web server cannot read a file made by a deploy"
 
 say "attack"
 echo '<?php echo "HACKED";' > $S/index.php
@@ -41,8 +43,10 @@ defyntra incidents 1 | tee /tmp/incident; grep -q '\[high\] "uploads/shell.php"'
 out() { runuser -u www-data -- curl -s -m 5 -o /dev/null https://github.com; }
 out || fail "no internet before the freeze, so the next check would prove nothing"
 
-say "freeze"
-defyntra freeze
+say "freeze, while another command holds the lock"
+flock /var/lib/defyntra/lock sleep 60 & LOCK=$!
+timeout 20 defyntra freeze || fail "freeze was delayed or failed"
+kill $LOCK; pkill -f '^sleep 60' || true
 pgrep -f 'sleep 987' >/dev/null && fail "the attacker's process survived"
 systemctl is-active --quiet "$FPM" && fail "PHP still runs"
 out && fail "the web user can still connect out"
@@ -51,8 +55,13 @@ curl -s -m 10 -o /dev/null https://github.com || fail "root lost its connection 
 grep -q 'sleep' /var/lib/defyntra/freezes/current.json || fail "the process was not recorded as evidence"
 defyntra status
 
-say "rewind"
+say "a lost freeze is noticed"
 defyntra rewind | tee /tmp/plan
+nft delete table inet defyntra_freeze
+defyntra rewind --apply "$(grep -oP -- '--apply \K\w+' /tmp/plan)" && fail "rewound while not really frozen"
+defyntra freeze
+
+say "rewind"
 defyntra rewind --apply "$(grep -oP -- '--apply \K\w+' /tmp/plan)"
 defyntra release
 [ "$(web '')" = "shop v2" ] || fail "site is not back: $(web '')"
