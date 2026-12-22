@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,7 +25,22 @@ type Config struct {
 	WebUser         string   `json:"web_user"`
 	FreezeUnits     []string `json:"freeze_units"` // systemd units that run site code, such as php8.3-fpm.service
 	Telegram        Telegram `json:"telegram"`
+	Backup          Backup   `json:"backup"`
 }
+
+// Backup describes the copy on another machine. Secrets stay in their own files.
+type Backup struct {
+	RepositoryFile string   `json:"repository_file,omitempty"`
+	PasswordFile   string   `json:"password_file,omitempty"`
+	CACert         string   `json:"ca_cert,omitempty"`
+	Databases      []string `json:"databases,omitempty"`
+	Confirmed      bool     `json:"confirmed,omitempty"` // the user has saved the password elsewhere
+}
+
+// BackupPassword is where the generated repository password is kept.
+const BackupPassword = "/etc/defyntra/backup-password"
+
+var databaseName = regexp.MustCompile(`^[A-Za-z0-9_$][A-Za-z0-9_$-]*$`)
 
 // Telegram names the chat for alerts. The token stays in its own file.
 type Telegram struct {
@@ -85,6 +101,14 @@ func (c *Config) Validate() error {
 	if (c.Telegram.TokenFile == "") != (c.Telegram.ChatID == "") {
 		return errors.New("telegram needs both token_file and chat_id")
 	}
+	for _, d := range c.Backup.Databases {
+		if !databaseName.MatchString(d) {
+			return fmt.Errorf("database name %q is not supported", d)
+		}
+	}
+	if (c.Backup.RepositoryFile == "") != (c.Backup.PasswordFile == "") {
+		return errors.New("backup needs both repository_file and password_file")
+	}
 	return nil
 }
 
@@ -93,7 +117,7 @@ func (c *Config) Interval() time.Duration { return time.Duration(c.IntervalSecon
 
 // Prepare creates the private state directory.
 func (c *Config) Prepare() error {
-	for _, d := range []string{"", "objects", "tmp", "snapshots", "incidents", "swaps", "freezes"} {
+	for _, d := range []string{"", "objects", "tmp", "snapshots", "incidents", "swaps", "freezes", "dumps", "cache"} {
 		if err := os.MkdirAll(filepath.Join(c.StateDir, d), 0o700); err != nil {
 			return err
 		}
