@@ -106,8 +106,9 @@ func (s *Store) Copy(w io.Writer, sha string) error {
 	return nil
 }
 
-// Create stores the present state of site as a new snapshot.
-func (s *Store) Create(site, note string) (*Snapshot, error) {
+// Create stores the present state of site as a new snapshot. The optional
+// approve function sees exactly the files that will be saved and can refuse them.
+func (s *Store) Create(site, note string, approve func(tree.List) error) (*Snapshot, error) {
 	r, err := os.OpenRoot(site)
 	if err != nil {
 		return nil, err
@@ -120,6 +121,11 @@ func (s *Store) Create(site, note string) (*Snapshot, error) {
 	for _, e := range files {
 		if e.Unstable {
 			return nil, fmt.Errorf("%s kept changing while it was being saved; try again when the site is quiet", e.Path)
+		}
+	}
+	if approve != nil {
+		if err := approve(files); err != nil {
+			return nil, err
 		}
 	}
 	now := time.Now().UTC()

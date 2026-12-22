@@ -48,7 +48,7 @@ func newSite(t testing.TB) (*config.Config, *store.Store) {
 	must(t, c.Validate())
 	must(t, c.Prepare())
 	st := store.Open(c.StateDir)
-	_, err = st.Create(c.Site, "test")
+	_, err = st.Create(c.Site, "test", nil)
 	must(t, err)
 	return c, st
 }
@@ -241,7 +241,7 @@ func TestDiskFull(t *testing.T) {
 	defer syscall.Unmount(small, syscall.MNT_DETACH)
 	c.Site = small + "/www/site"
 	write(t, c, "big.bin", strings.Repeat("x", 3<<20))
-	_, err := st.Create(c.Site, "small")
+	_, err := st.Create(c.Site, "small", nil)
 	must(t, err)
 	write(t, c, "big.bin", "hacked")
 	before := scan(t, c.Site)

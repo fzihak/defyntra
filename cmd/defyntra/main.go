@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/fzihak/defyntra/internal/config"
 	"github.com/fzihak/defyntra/internal/freeze"
@@ -27,7 +28,10 @@ import (
 	"github.com/fzihak/defyntra/internal/watch"
 )
 
-var version = "development"
+var (
+	version   = "development"
+	userUmask int // for deploy commands, whose files the web server must be able to read
+)
 
 const usage = `Defyntra: watch, freeze and rewind a website. EXPERIMENTAL, see README.
 
@@ -54,7 +58,7 @@ React
 
 func main() {
 	log.SetFlags(0)
-	syscall.Umask(0o077)
+	userUmask = syscall.Umask(0o077)
 	err := command(os.Args[1:])
 	var exit *exec.ExitError
 	switch {
@@ -153,19 +157,23 @@ func command(args []string) error {
 		return w.Run(ctx)
 	}
 
-	unlock, err := c.Lock()
+	if name == "freeze" { // before the normal lock and recovery: nothing may delay it
+		if err := parse(0); err != nil {
+			return err
+		}
+		return doFreeze(c)
+	}
+	unlock, err := c.LockWait(2 * time.Minute)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if name != "freeze" { // freezing must work even if recovery cannot
-		did, err := rewind.Recover(c)
-		for _, d := range did {
-			fmt.Println("Recovery:", d)
-		}
-		if err != nil {
-			return fmt.Errorf("could not recover from an interrupted rewind: %w", err)
-		}
+	did, err := rewind.Recover(c)
+	for _, d := range did {
+		fmt.Println("Recovery:", d)
+	}
+	if err != nil {
+		return fmt.Errorf("could not recover from an interrupted rewind: %w", err)
 	}
 
 	switch name {
@@ -195,23 +203,16 @@ func command(args []string) error {
 			fmt.Println("Nothing new.")
 		}
 		return err
-	case "freeze":
-		if err := parse(0); err != nil {
-			return err
-		}
-		r, err := freeze.Freeze(c)
-		if r != nil {
-			fmt.Printf("Freeze %s: stopped %v, recorded %d processes.\n", r.ID, r.Stopped, len(r.Processes))
-			for _, p := range freeze.Leftover(c) {
-				fmt.Printf("Still running as %s: pid %d %q %q\n", c.WebUser, p.PID, p.Name, p.Exe)
-			}
-		}
-		return err
 	case "release":
 		if err := parse(0); err != nil {
 			return err
 		}
-		_, err := freeze.Release(c)
+		unlock, err := c.LockFreeze()
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		_, err = freeze.Release(c)
 		if err == nil {
 			fmt.Println("Released. The site runs again.")
 		}
@@ -287,29 +288,38 @@ func initialize(fs *flag.FlagSet, parse func(int) error, path string) error {
 }
 
 func snapshot(c *config.Config, st *store.Store, note string, accept bool) error {
-	r, err := os.OpenRoot(c.Site)
-	if err != nil {
-		return err
-	}
-	files, err := tree.Scan(r, tree.Options{})
-	r.Close()
-	if err != nil {
-		return err
-	}
-	odd := 0
-	for i := range files {
-		if why := tree.Active(&files[i]); why != "" && tree.InContent(files[i].Path, c.ContentDirs) {
-			if odd++; odd <= 30 {
-				fmt.Printf("  %s: %s\n", files[i].Path, why)
+	s, err := st.Create(c.Site, note, func(files tree.List) error {
+		odd := 0
+		for i := range files {
+			if why := tree.Active(&files[i]); why != "" && tree.InContent(files[i].Path, c.ContentDirs) {
+				if odd++; odd <= 30 {
+					fmt.Printf("  %s: %s\n", files[i].Path, why)
+				}
 			}
 		}
-	}
-	if odd > 0 && !accept {
-		return fmt.Errorf("%d file(s) in content folders could run code. A snapshot of a hacked site is useless, so look at them first, then repeat with --accept", odd)
-	}
-	s, err := st.Create(c.Site, note)
+		if odd > 0 && !accept {
+			return fmt.Errorf("%d file(s) in content folders could run code. A snapshot of a hacked site is useless, so look at them first, then repeat with --accept", odd)
+		}
+		return nil
+	})
 	if err == nil {
 		fmt.Printf("Snapshot %s: %d entries.\n", s.ID, len(s.Files))
+	}
+	return err
+}
+
+func doFreeze(c *config.Config) error {
+	unlock, err := c.LockFreeze()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	r, err := freeze.Freeze(c)
+	if r != nil {
+		fmt.Printf("Freeze %s: stopped %v, recorded %d processes.\n", r.ID, r.Stopped, len(r.Processes))
+		for _, p := range freeze.Leftover(c) {
+			fmt.Printf("Still running as %s: pid %d %q %q\n", c.WebUser, p.PID, p.Name, p.Exe)
+		}
 	}
 	return err
 }
@@ -321,49 +331,47 @@ func deploy(c *config.Config, st *store.Store, args []string) error {
 	if f, err := freeze.Current(c); err != nil || f != nil {
 		return errors.Join(err, errors.New("the site is frozen; finish the incident first"))
 	}
-	compare := func() ([]watch.Finding, error) {
-		snap, err := st.Load("")
-		if err != nil {
-			return nil, err
-		}
-		r, err := os.OpenRoot(c.Site)
-		if err != nil {
-			return nil, err
-		}
-		defer r.Close()
-		live, err := tree.Scan(r, tree.Options{})
-		return watch.Judge(tree.Diff(snap.Files, live), c.ContentDirs), err
-	}
-	before, err := compare()
+	old, err := st.Load("")
 	if err != nil {
 		return err
 	}
-	if len(before) > 0 {
+	r, err := os.OpenRoot(c.Site)
+	if err != nil {
+		return err
+	}
+	files, err := tree.Scan(r, tree.Options{})
+	r.Close()
+	if err != nil {
+		return err
+	}
+	if before := watch.Judge(tree.Diff(old.Files, files), c.ContentDirs); len(before) > 0 {
 		return fmt.Errorf("the site already differs from the last snapshot in %d place(s); a deploy now would mark them as clean. Run: defyntra check, then rewind or snapshot", len(before))
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
+	private := syscall.Umask(userUmask)
+	err = cmd.Run()
+	syscall.Umask(private)
+	if err != nil {
 		return fmt.Errorf("the deploy failed, so no snapshot was taken: %w", err)
 	}
-	after, err := compare()
-	if err != nil {
-		return err
-	}
-	fmt.Printf("The deploy changed %d path(s):\n", len(after))
-	high := 0
-	for i, f := range after {
-		if f.Level == "high" {
-			high++
+	s, err := st.Create(c.Site, "deploy", func(files tree.List) error {
+		after := watch.Judge(tree.Diff(old.Files, files), c.ContentDirs)
+		fmt.Printf("The deploy changed %d path(s):\n", len(after))
+		high := 0
+		for i, f := range after {
+			if f.Level == "high" {
+				high++
+			}
+			if i < 30 {
+				fmt.Printf("  %s %s\n", f.Change.What, f.Change.Path)
+			}
 		}
-		if i < 30 {
-			fmt.Printf("  %s %s\n", f.Change.What, f.Change.Path)
+		if high > 0 {
+			return fmt.Errorf("%d change(s) look dangerous, so no snapshot was taken. Look at them, then run: defyntra snapshot --accept", high)
 		}
-	}
-	if high > 0 {
-		return fmt.Errorf("%d change(s) look dangerous, so no snapshot was taken. Look at them, then run: defyntra snapshot --accept", high)
-	}
-	s, err := st.Create(c.Site, "deploy")
+		return nil
+	})
 	if err == nil {
 		fmt.Printf("Snapshot %s.\n", s.ID)
 	}
@@ -392,6 +400,9 @@ func doRewind(c *config.Config, st *store.Store, to, apply string, live bool) er
 	}
 	if f == nil && !live {
 		return errors.New("the site is live, so the attacker may still be active and new uploads can be missed. Run: defyntra freeze (or add --while-live)")
+	}
+	if f != nil && !freeze.Holding() {
+		return errors.New("the freeze is no longer in place, probably because the server restarted. Run: defyntra freeze")
 	}
 	s, err := rewind.Apply(c, st, p)
 	if err != nil {

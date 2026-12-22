@@ -104,6 +104,26 @@ func (c *Config) Prepare() error {
 // Lock allows one changing command at a time.
 func (c *Config) Lock() (func(), error) { return fsx.Lock(filepath.Join(c.StateDir, "lock")) }
 
+// LockWait waits for a check by the watcher to finish.
+func (c *Config) LockWait(limit time.Duration) (func(), error) {
+	return wait(limit, c.Lock)
+}
+
+// LockFreeze is separate from Lock, so that a long check, deploy or rewind can
+// never delay a freeze.
+func (c *Config) LockFreeze() (func(), error) {
+	return wait(10*time.Second, func() (func(), error) { return fsx.Lock(filepath.Join(c.StateDir, "freeze.lock")) })
+}
+
+func wait(limit time.Duration, lock func() (func(), error)) (func(), error) {
+	for end := time.Now().Add(limit); ; time.Sleep(100 * time.Millisecond) {
+		unlock, err := lock()
+		if !errors.Is(err, fsx.ErrLocked) || time.Now().After(end) {
+			return unlock, err
+		}
+	}
+}
+
 // Detect suggests content directories for well-known applications.
 func Detect(site string) (app string, content []string) {
 	exists := func(p string) bool { _, err := os.Lstat(filepath.Join(site, p)); return err == nil }

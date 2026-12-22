@@ -23,7 +23,7 @@ func TestCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := store.Open(c.StateDir)
-	if _, err := st.Create(c.Site, "test"); err != nil {
+	if _, err := st.Create(c.Site, "test", nil); err != nil {
 		t.Fatal(err)
 	}
 	w, err := New(c)
