@@ -10,7 +10,7 @@ say "a PHP site"
 apt-get -qq update && apt-get -qq install -y php-fpm nginx-light nftables >/dev/null
 chmod 755 /var/www
 FPM=$(basename "$(ls /lib/systemd/system/php*-fpm.service)")
-SOCK=$(ls /run/php/php*-fpm.sock | head -1)
+SOCK=$(find /run/php -name "php*-fpm.sock" | head -1)
 S=/var/www/shop; mkdir -p $S/uploads; chown www-data $S/uploads
 echo '<?php echo "shop is open";' > $S/index.php
 printf 'server { listen 8088; root %s; index index.php; location ~ \\.php$ { include snippets/fastcgi-php.conf; fastcgi_pass unix:%s; } }\n' $S "$SOCK" > /etc/nginx/conf.d/shop.conf

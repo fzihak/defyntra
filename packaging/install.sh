@@ -4,7 +4,10 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 1; }
-[ $# = 1 ] && [ -f "$1" ] || { echo "usage: $0 PATH-TO-DEFYNTRA-BINARY" >&2; exit 1; }
+if [ $# != 1 ] || [ ! -f "$1" ]; then
+	echo "usage: $0 PATH-TO-DEFYNTRA-BINARY" >&2
+	exit 1
+fi
 "$1" version >/dev/null
 install -o root -g root -m 0755 "$1" /usr/local/sbin/defyntra
 install -o root -g root -m 0644 "$here/defyntra.service" /etc/systemd/system/defyntra.service
