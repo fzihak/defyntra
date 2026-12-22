@@ -1,0 +1,78 @@
+# Defyntra
+
+[![CI](https://github.com/fzihak/defyntra/actions/workflows/ci.yml/badge.svg)](https://github.com/fzihak/defyntra/actions/workflows/ci.yml)
+
+Defyntra helps a website on a Linux server recover from a hack. It notices changed files, freezes the attack, and returns the site to a clean state while keeping the files your visitors uploaded.
+
+> [!WARNING]
+> **Experimental. Do not rely on it yet.** It has been tested in a lab and in CI, never on a production site, and nobody outside the project has reviewed its security. Keep your own backup on another machine.
+
+## What it does today
+
+| Step | What happens |
+|---|---|
+| **Watch** | Compares the site with a clean snapshot every 30 seconds. Alerts on web shells, changed code and new links, in the log and on Telegram |
+| **Freeze** | Records running processes and connections, stops PHP, and blocks new outgoing connections of the web user. nginx and SSH keep running |
+| **Rewind** | Builds a clean copy next to the site, verifies every file, then swaps the two in one atomic step |
+| **Undo** | The previous state is always kept, so a rewind can be reversed |
+
+Only you can start a freeze or a rewind. Nothing happens automatically, there is no cloud service, and no AI makes decisions.
+
+## What it does not do
+
+- **It does not touch the database.** If the attacker changed prices or added an admin user, that stays. Database recovery is [research](lab/), not a feature.
+- **It does not close the hole.** Update the site and change passwords before you release it.
+- **It cannot help once an attacker is root.** They can disable Defyntra and delete its snapshots. Move to a new server.
+- Snapshots are on the same server. Losing the server loses them. This is not a backup.
+- A file that exists for less than one check interval can be missed.
+- A freeze does not survive a reboot. Data can still leave through DNS or connections that were already open and belong to other services.
+- It refuses sites that contain mount points, extended attributes or ACLs, and sites whose parent folder is not controlled by root. The common `/home/user/public_html` layout is therefore not supported yet.
+
+## Try it
+
+Use a test server. You need Linux on amd64 or arm64, systemd, nftables, and Go 1.25 or newer to build.
+
+```sh
+git clone https://github.com/fzihak/defyntra && cd defyntra
+CGO_ENABLED=0 go build -trimpath -o defyntra ./cmd/defyntra
+sudo packaging/install.sh ./defyntra
+
+sudo defyntra init --site /var/www/your-site   # detects WordPress and Laravel
+sudo defyntra snapshot                         # only when you are sure the site is clean
+sudo systemctl enable --now defyntra
+```
+
+Deploy through Defyntra, so that your own changes do not look like an attack:
+
+```sh
+sudo defyntra deploy -- ./your-deploy-script.sh
+```
+
+During an incident:
+
+```sh
+sudo defyntra incidents
+sudo defyntra freeze
+sudo defyntra rewind                # shows the plan, changes nothing
+sudo defyntra rewind --apply PLAN   # PLAN is printed by the command above
+sudo defyntra release
+```
+
+**Telegram alerts:** put the bot token in `/etc/defyntra/telegram` with mode 600, set `telegram.token_file` and `telegram.chat_id` in `/etc/defyntra/config.json`, and run `sudo defyntra test-alert`.
+
+## How it is tested
+
+- A process is killed at each step of a rewind and of an undo. The site must be exactly in the old or the new state.
+- Random damage, random kills and rewinds, repeated. 1,000 rounds were run without losing a file.
+- A full disk, damaged snapshots, and files that arrive during the swap.
+- CI runs a complete incident on a real systemd machine: web shell, freeze, rewind, release, uninstall.
+
+A real power cut has not been tested. See [docs/design.md](docs/design.md) for the reasoning, and [lab/](lab/) for the database experiments, including the failures.
+
+## বাংলায়
+
+Defyntra hack হওয়া website-কে পরিষ্কার অবস্থায় ফেরায়, visitor-দের upload করা file রেখে। এটা এখনো পরীক্ষামূলক: আসল site-এ ভরসা করবে না, আর আলাদা computer-এ নিজের backup রাখবে। Database এখনো ফেরায় না।
+
+## Security and licence
+
+Report vulnerabilities privately, see [SECURITY.md](SECURITY.md). Licensed under [AGPL-3.0](LICENSE).

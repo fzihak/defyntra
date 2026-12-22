@@ -1,0 +1,13 @@
+/defyntra
+/dist/
+*.test
+*.out
+__pycache__/
+
+# Never publish secrets or captured data
+.env*
+*.pem
+*.key
+*token*
+*.sql
+*.log
