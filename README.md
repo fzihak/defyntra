@@ -15,15 +15,17 @@ Defyntra helps a website on a Linux server recover from a hack. It notices chang
 | **Freeze** | Records running processes and connections, stops PHP, and blocks new outgoing connections of the web user. nginx and SSH keep running |
 | **Rewind** | Builds a clean copy next to the site, verifies every file, then swaps the two in one atomic step |
 | **Undo** | The previous state is always kept, so a rewind can be reversed |
+| **Backup** | Every 6 hours, copies files, snapshots and MySQL databases to another machine that refuses deletion. [How to set it up](docs/backup.md) |
+| **Restore** | Builds a clean site on a new server from such a backup |
 
 Only you can start a freeze or a rewind. Nothing happens automatically, there is no cloud service, and no AI makes decisions.
 
 ## What it does not do
 
-- **It does not touch the database.** If the attacker changed prices or added an admin user, that stays. Database recovery is [research](lab/), not a feature.
+- **Rewind does not touch the database.** If the attacker changed prices or added an admin user, that stays. A backup holds the whole database as it was at one moment; keeping only the good changes since then is [research](lab/), not a feature.
 - **It does not close the hole.** Update the site and change passwords before you release it.
-- **It cannot help once an attacker is root.** They can disable Defyntra and delete its snapshots. Move to a new server.
-- Snapshots are on the same server. Losing the server loses them. This is not a backup.
+- **It cannot help once an attacker is root.** They can disable Defyntra and delete its snapshots. Restore a backup on a new server.
+- Snapshots are on the same server. Without the separate backup, losing the server loses everything.
 - A file that exists for less than one check interval can be missed.
 - A freeze does not survive a reboot. Data can still leave through DNS or connections that were already open and belong to other services.
 - It refuses sites that contain mount points, extended attributes or ACLs, and sites whose parent folder is not controlled by root. The common `/home/user/public_html` layout is therefore not supported yet.
@@ -66,12 +68,13 @@ sudo defyntra release
 - Random damage, random kills and rewinds, repeated. 1,000 rounds were run without losing a file.
 - A full disk, damaged snapshots, and files that arrive during the swap.
 - CI runs a complete incident on a real systemd machine: web shell, freeze, rewind, release, uninstall.
+- CI also lets an attacker with root try to delete and overwrite every backup file, destroys the site and database, and restores both from the backup.
 
 A real power cut has not been tested. See [docs/design.md](docs/design.md) for the reasoning, and [lab/](lab/) for the database experiments, including the failures.
 
 ## বাংলায়
 
-Defyntra hack হওয়া website-কে পরিষ্কার অবস্থায় ফেরায়, visitor-দের upload করা file রেখে। এটা এখনো পরীক্ষামূলক: আসল site-এ ভরসা করবে না, আর আলাদা computer-এ নিজের backup রাখবে। Database এখনো ফেরায় না।
+Defyntra hack হওয়া website-কে পরিষ্কার অবস্থায় ফেরায়, visitor-দের upload করা file রেখে। এটা এখনো পরীক্ষামূলক: আসল site-এ ভরসা করবে না, আর আলাদা computer-এ নিজের backup রাখবে। Rewind database ছোঁয় না, তবে আলাদা server-এর backup-এ database-ও থাকে।
 
 ## Security and licence
 

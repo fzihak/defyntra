@@ -37,6 +37,12 @@ New files in content folders are kept only if they are passive: no PHP code insi
 
 Evidence is recorded before anything is stopped. Each step runs even if another one fails, and failures are reported. Stopping the PHP unit also ends every process it started, because systemd tracks them in a control group.
 
+## Backup
+
+The web server holds the backup password, so an attacker with root can use it. Safety comes from the other machine refusing deletion. Defyntra checks this before every backup by asking to delete an object that does not exist: an append-only rest-server answers 403, any other server does not.
+
+A backup lists the snapshots first and copies the stored objects afterwards, so every snapshot in it is complete. Nothing in a backup is trusted when it is restored: paths are checked, the site is rebuilt by the rewind code in a new private folder, and files lose setuid.
+
 ## Dependencies
 
-None outside the Go standard library. That keeps the supply chain small.
+None outside the Go standard library. That keeps the supply chain small. Freeze uses `nft` and `systemctl`, backups use `restic` and `mysqldump`, all from the distribution.
