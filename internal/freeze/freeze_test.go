@@ -31,12 +31,13 @@ func TestFreezeAndRelease(t *testing.T) {
 	}
 
 	fail = "nft"
-	r, err := Freeze(c)
+	_, err := Freeze(c)
 	if err == nil || running {
 		t.Fatalf("a firewall failure must be reported and must not keep PHP running: %v", err)
 	}
 	fail = ""
-	if r, err = Freeze(c); err != nil {
+	r, err := Freeze(c)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if len(r.Stopped) != 1 || r.Stopped[0] != "php.service" {
