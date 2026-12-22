@@ -22,6 +22,7 @@ import (
 	"github.com/fzihak/defyntra/internal/freeze"
 	"github.com/fzihak/defyntra/internal/fsx"
 	"github.com/fzihak/defyntra/internal/notify"
+	"github.com/fzihak/defyntra/internal/offsite"
 	"github.com/fzihak/defyntra/internal/rewind"
 	"github.com/fzihak/defyntra/internal/store"
 	"github.com/fzihak/defyntra/internal/tree"
@@ -47,6 +48,14 @@ Look (changes nothing on the site)
   watch                               keep looking; used by the system service
   incidents [NUMBER]
   snapshots
+
+Copy to another machine (needs restic here and rest-server --append-only there)
+  backup-setup --repository-file FILE [--ca-cert FILE] [--database NAME]...
+  backup-confirm CODE                 after you saved the password elsewhere
+  backup
+  backups
+  restore --repository-file FILE --password-file FILE [--ca-cert FILE]
+          [--backup ID --into NEWDIR [--to SNAPSHOT]]   on a new, clean server
 
 React
   freeze                              stop site code, block its outgoing connections
@@ -105,6 +114,9 @@ func command(args []string) error {
 	if name == "init" {
 		return initialize(fs, parse, path)
 	}
+	if name == "restore" { // a new server has no configuration
+		return restore(fs, parse)
+	}
 	c, err := config.Load(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%w (run: defyntra init)", err)
@@ -157,6 +169,19 @@ func command(args []string) error {
 		return w.Run(ctx)
 	}
 
+	switch name { // these have their own locks or need none
+	case "backup-setup":
+		return backupSetup(c, fs, parse, path)
+	case "backup-confirm":
+		return backupConfirm(c, fs, parse, path)
+	case "backup":
+		return errors.Join(parse(0), backup(c))
+	case "backups":
+		if err := parse(0); err != nil {
+			return err
+		}
+		return backups(offsite.FromConfig(c))
+	}
 	if name == "freeze" { // before the normal lock and recovery: nothing may delay it
 		if err := parse(0); err != nil {
 			return err
@@ -509,6 +534,18 @@ func status(c *config.Config, st *store.Store) error {
 		fmt.Println("Alerts:    off, only written to the log")
 	} else {
 		fmt.Println("Alerts:    Telegram")
+	}
+	switch last, err := offsite.Last(c); {
+	case !c.Backup.Confirmed:
+		fmt.Println("Backup:    NOT SET UP. If this server is lost, everything is lost. Run: defyntra backup-setup")
+	case err != nil:
+		return err
+	case offsite.Overdue(c, time.Now()) != "":
+		fmt.Println("Backup:    PROBLEM:", offsite.Overdue(c, time.Now()))
+	case last.Error != "":
+		fmt.Println("Backup:    LAST TRY FAILED:", last.Error)
+	default:
+		fmt.Println("Backup:   ", last.LastSuccess.Format("2006-01-02 15:04:05 MST"))
 	}
 	return nil
 }
