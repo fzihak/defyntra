@@ -38,7 +38,7 @@ func newSite(t testing.TB) (*config.Config, *store.Store) {
 	t.Cleanup(func() { os.RemoveAll(base) })
 	os.Chmod(base, 0o755)
 	c := &config.Config{Site: base + "/www/site", StateDir: base + "/state", ContentDirs: []string{"uploads"}, IntervalSeconds: 30}
-	for p, s := range map[string]string{"index.php": "<?php echo 'shop';", "lib/a.php": "<?php // a", "lib/b.php": "<?php // b", "uploads/old.jpg": "old photo", "empty": "", "নাম.txt": "bangla", "bad\xff\n.txt": "bytes"} {
+	for p, s := range map[string]string{"index.php": "<?php echo 'shop';", "lib/a.php": "<?php // a", "lib/b.php": "<?php // b", "uploads/old.jpg": "old photo", "empty": "", "!first.txt": "sorts before the top", "নাম.txt": "bangla", "bad\xff\n.txt": "bytes"} {
 		write(t, c, p, s)
 	}
 	must(t, os.Symlink("lib/a.php", c.Site+"/link"))
@@ -472,6 +472,9 @@ func TestManyAttacks(t *testing.T) {
 
 func TestPlaceChecks(t *testing.T) {
 	c, _ := newSite(t)
+	if err := fsx.TrustedParents("relative"); err == nil {
+		t.Fatal("accepted a relative path")
+	}
 	if err := fsx.TrustedParents("/tmp/x"); err == nil {
 		t.Fatal("/tmp is not trusted")
 	}

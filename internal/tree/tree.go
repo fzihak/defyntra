@@ -77,8 +77,14 @@ func (l List) Map() map[Path]*Entry {
 	return m
 }
 
-// Sort orders entries so that a directory always comes before its content.
-func (l List) Sort() { sort.Slice(l, func(i, j int) bool { return l[i].Path < l[j].Path }) }
+// Sort orders entries so that a directory always comes before its content. The
+// top comes first explicitly: names such as "!x" sort before ".".
+func (l List) Sort() {
+	sort.Slice(l, func(i, j int) bool {
+		a, b := l[i].Path, l[j].Path
+		return a != b && (a == "." || b != "." && a < b)
+	})
+}
 
 // Saver stores file content and returns nothing but success or failure.
 type Saver interface {

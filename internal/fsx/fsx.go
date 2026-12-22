@@ -122,6 +122,9 @@ func Stat(path string) (ID, fs.FileInfo, error) {
 // any directory above it. Without this, a hacked web user could redirect
 // Defyntra, which runs as root, to files outside the site.
 func TrustedParents(path string) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("%q must be an absolute path", path)
+	}
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
 		_, fi, err := Stat(dir)
 		if err != nil {
