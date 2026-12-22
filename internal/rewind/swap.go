@@ -131,12 +131,25 @@ func build(c *config.Config, st *store.Store, p *Plan, s *Swap) error {
 		return err
 	}
 	step("stage")
-	live, err := os.OpenRoot(c.Site)
+	if err := fill(st, c.Site, s.Other, p); err != nil {
+		return err
+	}
+	s.OtherTop = p.target[0]
+	return nil
+}
+
+// fill writes the target state of a plan into an empty private directory and
+// verifies it. Kept files are read from site.
+func fill(st *store.Store, site, dest string, p *Plan) error {
+	if len(p.target) == 0 || p.target[0].Path != "." || p.target[0].Kind != tree.Dir {
+		return errors.New("snapshot has no top directory")
+	}
+	live, err := os.OpenRoot(site)
 	if err != nil {
 		return err
 	}
 	defer live.Close()
-	stage, err := os.OpenRoot(s.Other)
+	stage, err := os.OpenRoot(dest)
 	if err != nil {
 		return err
 	}
@@ -169,10 +182,6 @@ func build(c *config.Config, st *store.Store, p *Plan, s *Swap) error {
 	}
 	syscall.Sync()
 	step("verified")
-	s.OtherTop = p.target[0]
-	if s.OtherTop.Path != "." {
-		return errors.New("snapshot has no top directory")
-	}
 	return nil
 }
 

@@ -49,12 +49,16 @@ func Make(c *config.Config, snap *store.Snapshot) (*Plan, error) {
 	if snap.Site != c.Site {
 		return nil, fmt.Errorf("snapshot %s belongs to %s, not %s", snap.ID, snap.Site, c.Site)
 	}
-	r, err := os.OpenRoot(c.Site)
+	return compare(c.Site, c.ContentDirs, snap, true)
+}
+
+func compare(site string, contentDirs []string, snap *store.Snapshot, failXattrs bool) (*Plan, error) {
+	r, err := os.OpenRoot(site)
 	if err != nil {
 		return nil, err
 	}
 	defer r.Close()
-	live, err := tree.Scan(r, tree.Options{FailXattrs: true})
+	live, err := tree.Scan(r, tree.Options{FailXattrs: failXattrs})
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +77,7 @@ func Make(c *config.Config, snap *store.Snapshot) (*Plan, error) {
 		a := Action{Do: "restore", Path: ch.Path, Reason: ch.What + " since the snapshot", Change: ch}
 		if ch.What == "added" {
 			a.Do, a.Reason = "set-aside", "not in the snapshot"
-			if tree.InContent(ch.Path, c.ContentDirs) {
+			if tree.InContent(ch.Path, contentDirs) {
 				why := tree.Active(ch.New)
 				switch {
 				case why != "":
