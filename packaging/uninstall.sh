@@ -6,7 +6,9 @@ if [ -e /var/lib/defyntra/freezes/current.json ]; then
 	echo "The site is frozen. Run: defyntra release" >&2
 	exit 1
 fi
-systemctl disable --now defyntra 2>/dev/null || true
-rm -f /etc/systemd/system/defyntra.service /usr/local/sbin/defyntra
+systemctl disable --now defyntra defyntra-backup.timer 2>/dev/null || true
+systemctl stop defyntra-backup.service 2>/dev/null || true
+rm -f /etc/systemd/system/defyntra.service /etc/systemd/system/defyntra-backup.service /etc/systemd/system/defyntra-backup.timer /usr/local/sbin/defyntra
 systemctl daemon-reload
-echo "Removed. Still there: /etc/defyntra, /var/lib/defyntra, and any .defyntra-* folder next to your site."
+echo "Removed. Still there: /etc/defyntra, /var/lib/defyntra, any .defyntra-* folder next to your site,"
+echo "and your backups on the other machine."

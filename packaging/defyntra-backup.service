@@ -1,0 +1,28 @@
+[Unit]
+Description=Defyntra backup to another machine
+Documentation=https://github.com/fzihak/defyntra
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/defyntra backup
+TimeoutStartSec=6h
+
+ProtectSystem=strict
+ReadWritePaths=/var/lib/defyntra
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+SystemCallArchitectures=native
+
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%

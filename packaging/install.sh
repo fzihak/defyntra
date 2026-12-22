@@ -10,7 +10,9 @@ if [ $# != 1 ] || [ ! -f "$1" ]; then
 fi
 "$1" version >/dev/null
 install -o root -g root -m 0755 "$1" /usr/local/sbin/defyntra
-install -o root -g root -m 0644 "$here/defyntra.service" /etc/systemd/system/defyntra.service
+for unit in defyntra.service defyntra-backup.service defyntra-backup.timer; do
+	install -o root -g root -m 0644 "$here/$unit" "/etc/systemd/system/$unit"
+done
 systemctl daemon-reload
 echo "Installed. Next:"
 echo "  defyntra init --site /var/www/your-site"
