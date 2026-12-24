@@ -22,14 +22,41 @@ say "install"
 packaging/install.sh "$1"
 defyntra init --site $S --content uploads --unit "$FPM"
 defyntra snapshot
-sed -i 's/"interval_seconds": 30/"interval_seconds": 5/' /etc/defyntra/config.json
+sed -i 's/"interval_seconds": 30/"interval_seconds": 600/' /etc/defyntra/config.json # so only events can find things
 systemctl enable --now defyntra
+sleep 2; defyntra status | tee /tmp/status
+grep -q 'file changes at once, programs at once' /tmp/status || fail "instant watching does not work"
+count() { defyntra incidents | wc -l; }
+found() { # PATTERN: wait until any incident contains it
+	for _ in $(seq 60); do
+		for n in $(defyntra incidents | cut -d' ' -f1); do defyntra incidents "$n"; done > /tmp/incidents
+		grep -qE -- "$1" /tmp/incidents && return
+		sleep 1
+	done
+	cat /tmp/incidents; fail "not reported: $1"
+}
 
 say "deploy is not an attack"
 defyntra deploy -- sh -c "echo '<?php echo \"shop v2\";' > $S/index.php"
-sleep 7; [ "$(defyntra incidents | wc -l)" = 0 ] || fail "a deploy raised an alarm"
+sleep 7; [ "$(count)" = 0 ] || fail "a deploy raised an alarm"
 defyntra deploy -- sh -c "echo '<?php echo \"new page\";' > $S/new.php"
 [ "$(web new.php)" = "new page" ] || fail "the web server cannot read a file made by a deploy"
+
+say "normal helpers and restarts are not an attack"
+cp /bin/true /usr/local/bin/convert; cp /bin/true /usr/local/bin/sendmail
+defyntra deploy -- sh -c "echo '<?php exec(\"/usr/local/bin/convert a.jpg b.jpg 2>&1\"); mail(\"a@example.test\", \"s\", \"t\"); echo \"helped\";' > $S/help.php"
+[ "$(web help.php)" = helped ] || fail "helper page does not work"
+systemctl restart "$FPM"; sleep 33 # longer than the time programs are collected
+[ "$(count)" = 0 ] || { defyntra incidents 1; fail "false alarm"; }
+
+say "a web shell that lives for a moment"
+echo '<?php exec("id"); unlink(__FILE__); echo "quick";' > $S/uploads/quick.php; chown www-data $S/uploads/quick.php
+[ "$(web uploads/quick.php)" = quick ] || fail "the quick shell does not run"
+[ -e $S/uploads/quick.php ] && fail "the quick shell did not remove itself"
+found '^\[high\] "uploads/quick.php": contains PHP code, gone again'
+found '^\[high\] program "sh": the site started a shell'
+found '^\[high\] program "id"'
+BEFORE=$(date +%s)
 
 say "attack"
 echo '<?php echo "HACKED";' > $S/index.php
@@ -37,8 +64,10 @@ echo '<?php exec("setsid sleep 987 >/dev/null 2>&1 &"); echo "shell";' > $S/uplo
 echo 'customer photo' > $S/uploads/photo.jpg
 [ "$(web uploads/shell.php)" = shell ] || fail "the simulated shell does not run"
 pgrep -f 'sleep 987' >/dev/null || fail "no background process"
-for _ in $(seq 20); do [ "$(defyntra incidents | wc -l)" -gt 0 ] && break; sleep 1; done
-defyntra incidents 1 | tee /tmp/incident; grep -q '\[high\] "uploads/shell.php"' /tmp/incident || fail "the service missed the web shell"
+found '^\[high\] "uploads/shell.php": contains PHP code in'
+found '^\[medium\] "index.php"'
+echo "file attack reported after $(($(date +%s) - BEFORE)) s"
+found 'program "sleep"'
 
 out() { runuser -u www-data -- curl -s -m 5 -o /dev/null https://github.com; }
 out || fail "no internet before the freeze, so the next check would prove nothing"
@@ -63,6 +92,7 @@ defyntra freeze
 
 say "rewind"
 defyntra rewind --apply "$(grep -oP -- '--apply \K\w+' /tmp/plan)"
+ALARMS=$(count)
 defyntra release
 [ "$(web '')" = "shop v2" ] || fail "site is not back: $(web '')"
 [ "$(web uploads/photo.jpg)" = "customer photo" ] || fail "customer photo lost"
@@ -71,7 +101,8 @@ out || fail "release did not open the network"
 OLD=$(ls -d /var/www/.defyntra-*)
 [ -e "$OLD/uploads/shell.php" ] || fail "evidence is gone"
 runuser -u www-data -- ls "$OLD" 2>/dev/null && fail "the web user can read the hacked copy"
-sleep 7; [ "$(defyntra incidents | wc -l)" = 1 ] || fail "false alarm after the rewind"
+defyntra check
+sleep 33; [ "$(count)" = "$ALARMS" ] || fail "false alarm after the rewind"
 
 say "uninstall"
 packaging/uninstall.sh
