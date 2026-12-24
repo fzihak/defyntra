@@ -374,13 +374,14 @@ func deploy(c *config.Config, st *store.Store, args []string) error {
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	started := time.Now()
 	private := syscall.Umask(userUmask)
 	err = cmd.Run()
 	syscall.Umask(private)
 	if err != nil {
 		return fmt.Errorf("the deploy failed, so no snapshot was taken: %w", err)
 	}
-	s, err := st.Create(c.Site, "deploy", func(files tree.List) error {
+	s, err := st.CreateSince(c.Site, "deploy", started, func(files tree.List) error {
 		after := watch.Judge(tree.Diff(old.Files, files), c.ContentDirs)
 		fmt.Printf("The deploy changed %d path(s):\n", len(after))
 		high := 0
@@ -492,6 +493,9 @@ func incidents(c *config.Config, number string) error {
 		if i.Number == n {
 			fmt.Print(i.Text(len(i.Findings)))
 			for _, f := range i.Findings {
+				if p := f.Program; p != nil {
+					fmt.Printf("%s pid %d, parent %d, user %d: %q\n", p.Time.Format("15:04:05.000"), p.PID, p.Parent, p.UID, p.Args)
+				}
 				if f.Evidence != "" {
 					fmt.Printf("evidence %s: %s\n", f.Change.Path, filepath.Join(c.StateDir, "objects", f.Evidence[:2], f.Evidence))
 				}
@@ -518,6 +522,7 @@ func status(c *config.Config, st *store.Store) error {
 		return err
 	}
 	fmt.Println("Incidents:", len(all))
+	fmt.Println("Watcher:  ", watch.Health(c, time.Now()))
 	f, err := freeze.Current(c)
 	if err != nil {
 		return err

@@ -3,10 +3,8 @@
 package watch
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,18 +13,18 @@ import (
 
 	"github.com/fzihak/defyntra/internal/config"
 	"github.com/fzihak/defyntra/internal/fsx"
-	"github.com/fzihak/defyntra/internal/notify"
-	"github.com/fzihak/defyntra/internal/offsite"
+	"github.com/fzihak/defyntra/internal/instant"
 	"github.com/fzihak/defyntra/internal/store"
 	"github.com/fzihak/defyntra/internal/tree"
 )
 
 // Finding is one change with its assessment.
 type Finding struct {
-	Level    string      `json:"level"` // high, medium
-	Why      string      `json:"why"`
-	Change   tree.Change `json:"change"`
-	Evidence string      `json:"evidence,omitempty"` // object that holds a copy of the file
+	Level    string           `json:"level"` // high, medium
+	Why      string           `json:"why"`
+	Change   tree.Change      `json:"change,omitzero"`
+	Evidence string           `json:"evidence,omitempty"` // object that holds a copy of the file
+	Program  *instant.Program `json:"program,omitempty"`
 }
 
 // Incident is a group of findings from one check.
@@ -80,11 +78,19 @@ type Watcher struct {
 	seen  map[string]bool
 	fails string
 	late  time.Time // when the last warning about old backups was sent
+
+	files    *instant.Files
+	programs *instant.Programs
+	caught   []instant.Caught
+	started  map[string]time.Time // programs already reported
+	fullTime time.Duration        // how long the last check took
+	health   health
+	lastInc  time.Time
 }
 
 // New returns a watcher that continues where the last one stopped.
 func New(c *config.Config) (*Watcher, error) {
-	w := &Watcher{c: c, st: store.Open(c.StateDir), seen: map[string]bool{}}
+	w := &Watcher{c: c, st: store.Open(c.StateDir), seen: map[string]bool{}, started: map[string]time.Time{}}
 	var seen []tree.Path
 	if err := fsx.ReadJSON(w.seenPath(), &seen); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -133,24 +139,18 @@ func (w *Watcher) Check() (*Incident, error) {
 			fresh = append(fresh, f)
 		}
 	}
+	fresh = append(fresh, vanished(w.caught, snap, live, w.c.ContentDirs)...)
 	changed := len(fresh) > 0 || len(now) != len(w.seen)
 	var inc *Incident
 	if len(fresh) > 0 {
-		sort.SliceStable(fresh, func(i, j int) bool { return fresh[i].Level == "high" && fresh[j].Level != "high" })
+		highFirst(fresh)
 		inc = &Incident{Time: time.Now().UTC(), Snapshot: snap.ID, Findings: fresh}
 		w.collect(r, inc)
-		all, err := Incidents(w.c)
-		if err != nil {
-			return nil, err
-		}
-		inc.Number = 1
-		if len(all) > 0 {
-			inc.Number = all[len(all)-1].Number + 1
-		}
-		if err := save(w.c, inc); err != nil {
+		if err := add(w.c, inc); err != nil {
 			return nil, err
 		}
 	}
+	w.caught = nil
 	// Remember only after the incident is safely stored. A change that goes
 	// away and comes back is reported again.
 	w.seen = now
@@ -176,7 +176,7 @@ func (w *Watcher) collect(r *os.Root, inc *Incident) {
 	var total int64
 	for i := range inc.Findings {
 		f := &inc.Findings[i]
-		if f.Change.New == nil || f.Change.New.Kind != tree.File {
+		if f.Evidence != "" || f.Change.New == nil || f.Change.New.Kind != tree.File {
 			continue
 		}
 		size := f.Change.New.Size
@@ -192,6 +192,61 @@ func (w *Watcher) collect(r *os.Root, inc *Incident) {
 			inc.Note = "some files disappeared before they could be copied"
 		}
 	}
+}
+
+// vanished turns caught files into findings when the full check can no longer
+// see them. Everything else is already covered by the comparison.
+func vanished(caught []instant.Caught, snap *store.Snapshot, live tree.List, content []string) []Finding {
+	if len(caught) == 0 {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, l := range []tree.List{snap.Files, live} {
+		for _, e := range l {
+			if e.SHA256 != "" {
+				known[e.SHA256] = true // includes files that were only moved
+			}
+		}
+	}
+	now := live.Map()
+	done := map[string]bool{}
+	var out []Finding
+	for _, c := range caught {
+		e := c.Entry
+		during := !snap.Since.IsZero() && c.Time.After(snap.Since) && c.Time.Before(snap.Created.Add(2*time.Second))
+		if cur := now[e.Path]; during || known[e.SHA256] || cur != nil && tree.Active(cur) != "" || done[string(e.Path)+e.SHA256] {
+			continue
+		}
+		done[string(e.Path)+e.SHA256] = true
+		f := Finding{Level: "medium", Why: tree.Active(&e) + ", gone again within moments", Change: tree.Change{Path: e.Path, What: "vanished", New: &e}, Evidence: c.Evidence}
+		if tree.InContent(e.Path, content) {
+			f.Level = "high"
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// add gives an incident the next number and stores it.
+func add(c *config.Config, i *Incident) error {
+	unlock, err := fsx.Lock(filepath.Join(c.StateDir, "incidents.lock"))
+	for end := time.Now().Add(10 * time.Second); errors.Is(err, fsx.ErrLocked) && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+		unlock, err = fsx.Lock(filepath.Join(c.StateDir, "incidents.lock"))
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	all, err := Incidents(c)
+	if err != nil {
+		return err
+	}
+	i.Number = 1
+	if len(all) > 0 {
+		i.Number = all[len(all)-1].Number + 1
+	}
+	return save(c, i)
 }
 
 func save(c *config.Config, i *Incident) error {
@@ -231,6 +286,10 @@ func (i *Incident) Text(limit int) string {
 			fmt.Fprintf(&b, "... and %d more\n", len(i.Findings)-limit)
 			break
 		}
+		if f.Program != nil { // arguments may hold passwords, so they stay on the server
+			fmt.Fprintf(&b, "[%s] program %q: %s\n", f.Level, f.Program.Name, f.Why)
+			continue
+		}
 		fmt.Fprintf(&b, "[%s] %s: %s\n", f.Level, f.Change.Path, f.Why)
 	}
 	if i.Note != "" {
@@ -239,80 +298,6 @@ func (i *Incident) Text(limit int) string {
 	return b.String()
 }
 
-// Run checks the site until ctx ends. Problems are reported, never fatal.
-func (w *Watcher) Run(ctx context.Context) error {
-	t := time.NewTicker(w.c.Interval())
-	defer t.Stop()
-	for {
-		w.tick(ctx)
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-t.C:
-		}
-	}
-}
-
-func (w *Watcher) tick(ctx context.Context) {
-	unlock, err := w.c.Lock()
-	if errors.Is(err, fsx.ErrLocked) {
-		return // a deploy or rewind is running; the next check sees its result
-	}
-	var inc *Incident
-	if err == nil {
-		inc, err = w.Check()
-		unlock()
-	}
-	if err != nil {
-		log.Printf("check failed: %v", err)
-		// An attacker may try to blind the watcher, so failing is itself an alert.
-		if w.fails != err.Error() && notify.Enabled(w.c.Telegram) {
-			if serr := notify.Send(ctx, w.c.Telegram, "Defyntra could not check the site: "+err.Error()); serr != nil {
-				log.Printf("alert not sent: %v", serr)
-				return
-			}
-		}
-		w.fails = err.Error()
-	} else {
-		w.fails = ""
-	}
-	if inc != nil {
-		log.Print(inc.Text(20))
-	}
-	if s := offsite.Overdue(w.c, time.Now()); s == "" {
-		w.late = time.Time{}
-	} else if time.Since(w.late) > 24*time.Hour {
-		log.Print("BACKUP: ", s)
-		var err error
-		if notify.Enabled(w.c.Telegram) {
-			err = notify.Send(ctx, w.c.Telegram, "Defyntra backup problem: "+s)
-		}
-		if err != nil {
-			log.Printf("alert not sent, will retry: %v", err)
-		} else {
-			w.late = time.Now()
-		}
-	}
-	if !notify.Enabled(w.c.Telegram) {
-		return
-	}
-	all, err := Incidents(w.c)
-	if err != nil {
-		log.Print(err)
-		return
-	}
-	for _, i := range all { // includes alerts that failed earlier
-		if i.Alerted {
-			continue
-		}
-		if err := notify.Send(ctx, w.c.Telegram, i.Text(10)); err != nil {
-			log.Printf("alert not sent, will retry: %v", err)
-			return
-		}
-		i.Alerted = true
-		if err := save(w.c, i); err != nil {
-			log.Print(err)
-			return
-		}
-	}
+func highFirst(l []Finding) {
+	sort.SliceStable(l, func(i, j int) bool { return l[i].Level == "high" && l[j].Level != "high" })
 }
