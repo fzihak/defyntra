@@ -206,12 +206,6 @@ func TestRefusals(t *testing.T) {
 	}
 	unchanged("damaged object")
 	must(t, os.WriteFile(obj, good, 0o600))
-
-	if err := syscall.Setxattr(c.Site+"/index.php", "user.test", []byte("1"), 0); err == nil {
-		if _, err := Make(c, snap); !errors.Is(err, tree.ErrXattrs) {
-			t.Fatalf("ignored extended attributes: %v", err)
-		}
-	}
 }
 
 // TestLateWrites: a file that arrives after the plan must never disappear.

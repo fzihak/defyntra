@@ -129,6 +129,9 @@ func (s *Store) CreateSince(site, note string, since time.Time, approve func(tre
 		if e.Unstable {
 			return nil, fmt.Errorf("%s kept changing while it was being saved; try again when the site is quiet", e.Path)
 		}
+		if e.Unsupported != "" { // better now than in the middle of an attack
+			return nil, fmt.Errorf("%s has the attribute %q, which defyntra cannot restore, so a rewind would lose it", e.Path, e.Unsupported)
+		}
 	}
 	if approve != nil {
 		if err := approve(files); err != nil {

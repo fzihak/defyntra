@@ -232,7 +232,10 @@ func setMeta(r *os.Root, e *tree.Entry) error {
 	if err := r.Chown(p, int(e.UID), int(e.GID)); err != nil {
 		return err
 	}
-	// Chown clears setuid and setgid, so the mode comes after it.
+	if err := tree.WriteXattrs(r, p, e.Xattrs); err != nil {
+		return err
+	}
+	// Chown clears setuid and setgid, and an ACL changes the group bits, so the mode comes last.
 	if err := r.Chmod(p, fileMode(e.Mode)); err != nil {
 		return err
 	}
@@ -291,6 +294,21 @@ func exchange(c *config.Config, s *Swap) error {
 		s.SiteTop = tree.Entry{Path: ".", Kind: tree.Other, Mode: st.Mode & 0o7777, UID: st.Uid, GID: st.Gid, MTime: fi.ModTime().UnixNano()}
 		if fi.IsDir() {
 			s.SiteTop.Kind = tree.Dir
+			d, err := fsx.OpenDir(s.Site)
+			if err != nil {
+				return err
+			}
+			got, err := fsx.FileID(d)
+			if err == nil && got != id {
+				err = errors.New("the site folder is being replaced right now; stop all processes of its owner")
+			}
+			if err == nil {
+				s.SiteTop.Xattrs, _, err = tree.ReadXattrs(d)
+			}
+			d.Close()
+			if err != nil {
+				return err
+			}
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -362,7 +380,7 @@ func changes(path string, before tree.List) ([]tree.Path, error) {
 }
 
 func closed(e tree.Entry) tree.Entry {
-	e.UID, e.GID, e.Mode = 0, 0, 0o700
+	e.UID, e.GID, e.Mode, e.Xattrs = 0, 0, 0o700, nil
 	return e
 }
 

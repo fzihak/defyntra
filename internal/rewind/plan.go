@@ -53,10 +53,10 @@ func Make(c *config.Config, snap *store.Snapshot) (*Plan, error) {
 	if snap.Site != c.Site {
 		return nil, fmt.Errorf("snapshot %s belongs to %s, not %s", snap.ID, snap.Site, c.Site)
 	}
-	return compare(c.Site, c.ContentDirs, snap, true)
+	return compare(c.Site, c.ContentDirs, snap)
 }
 
-func compare(site string, contentDirs []string, snap *store.Snapshot, failXattrs bool) (*Plan, error) {
+func compare(site string, contentDirs []string, snap *store.Snapshot) (*Plan, error) {
 	var live tree.List
 	r, err := fsx.OpenRoot(site)
 	gone := errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
@@ -72,7 +72,7 @@ func compare(site string, contentDirs []string, snap *store.Snapshot, failXattrs
 		return nil, err
 	} else {
 		defer r.Close()
-		if live, err = tree.Scan(r, tree.Options{FailXattrs: failXattrs}); err != nil {
+		if live, err = tree.Scan(r, tree.Options{}); err != nil {
 			return nil, err
 		}
 	}
@@ -114,7 +114,7 @@ func compare(site string, contentDirs []string, snap *store.Snapshot, failXattrs
 		if a.Do != "keep" { // new uploads must not invalidate a plan the user is reading
 			sum := ""
 			if ch.New != nil {
-				sum = fmt.Sprintf("%s %o %d %d %s %s", ch.New.Kind, ch.New.Mode, ch.New.UID, ch.New.GID, ch.New.SHA256, ch.New.Target)
+				sum = fmt.Sprintf("%s %o %d %d %s %s %q", ch.New.Kind, ch.New.Mode, ch.New.UID, ch.New.GID, ch.New.SHA256, ch.New.Target, ch.New.Xattrs)
 			}
 			fmt.Fprintf(h, "%s %s %s %s\n", a.Do, a.Path, ch.What, sum)
 		}

@@ -15,7 +15,7 @@ import (
 // The snapshot comes from a server where the attacker may have been root, so
 // programs lose any right to run as another user.
 func Export(st *store.Store, snap *store.Snapshot, site string, contentDirs []string, dest string) (*Plan, error) {
-	p, err := compare(site, contentDirs, snap, false)
+	p, err := compare(site, contentDirs, snap)
 	if err != nil {
 		return nil, err
 	}

@@ -107,7 +107,7 @@ func key(c tree.Change) string {
 	if c.New == nil {
 		return fmt.Sprintf("%s %s", c.Path, c.What)
 	}
-	return fmt.Sprintf("%s %s %s %s %o %d %d", c.Path, c.What, c.New.SHA256, c.New.Target, c.New.Mode, c.New.UID, c.New.GID)
+	return fmt.Sprintf("%s %s %s %s %o %d %d %q", c.Path, c.What, c.New.SHA256, c.New.Target, c.New.Mode, c.New.UID, c.New.GID, c.New.Xattrs)
 }
 
 // Check looks at the site once. It returns nil when there is nothing new.

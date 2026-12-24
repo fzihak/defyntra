@@ -49,17 +49,19 @@ const (
 
 // Entry describes one file, directory or link.
 type Entry struct {
-	Path     Path   `json:"path"`
-	Kind     Kind   `json:"kind"`
-	Mode     uint32 `json:"mode"` // permission bits including setuid, setgid and sticky
-	UID      uint32 `json:"uid"`
-	GID      uint32 `json:"gid"`
-	Size     int64  `json:"size,omitempty"`
-	MTime    int64  `json:"mtime"` // nanoseconds
-	SHA256   string `json:"sha256,omitempty"`
-	Target   Path   `json:"target,omitempty"`
-	HasPHP   bool   `json:"has_php,omitempty"`
-	Unstable bool   `json:"unstable,omitempty"` // still being written while it was read
+	Path        Path   `json:"path"`
+	Kind        Kind   `json:"kind"`
+	Mode        uint32 `json:"mode"` // permission bits including setuid, setgid and sticky
+	UID         uint32 `json:"uid"`
+	GID         uint32 `json:"gid"`
+	Size        int64  `json:"size,omitempty"`
+	MTime       int64  `json:"mtime"` // nanoseconds
+	SHA256      string `json:"sha256,omitempty"`
+	Target      Path   `json:"target,omitempty"`
+	HasPHP      bool   `json:"has_php,omitempty"`
+	Unstable    bool   `json:"unstable,omitempty"` // still being written while it was read
+	Xattrs      Xattrs `json:"xattrs,omitempty"`
+	Unsupported string `json:"unsupported,omitempty"` // an attribute that cannot be restored
 
 	CTime int64  `json:"-"`
 	Ino   uint64 `json:"-"`
@@ -101,15 +103,11 @@ type Blob interface {
 
 // Options changes how Scan works.
 type Options struct {
-	Previous   map[Path]*Entry // files whose change time still matches are not read again
-	Save       Saver           // when set, all file content is stored
-	FailXattrs bool            // fail when an entry has extended attributes
+	Previous map[Path]*Entry // files whose change time still matches are not read again
+	Save     Saver           // when set, all file content is stored
 }
 
 const maxEntries = 2_000_000
-
-// ErrXattrs reports metadata that Defyntra cannot restore yet.
-var ErrXattrs = errors.New("has extended attributes or ACLs, which defyntra cannot restore yet")
 
 // Scan reads everything below r.
 func Scan(r *os.Root, o Options) (List, error) {
@@ -140,7 +138,7 @@ func Scan(r *os.Root, o Options) (List, error) {
 		case File:
 			prev := o.Previous[e.Path]
 			if prev != nil && !prev.Unstable && prev.Kind == File && prev.CTime == e.CTime && prev.Ino == e.Ino && prev.Size == e.Size && prev.MTime == e.MTime {
-				e.SHA256, e.HasPHP = prev.SHA256, prev.HasPHP
+				e.SHA256, e.HasPHP, e.Xattrs, e.Unsupported = prev.SHA256, prev.HasPHP, prev.Xattrs, prev.Unsupported
 				break
 			}
 			e, err = readFile(r, p, o)
@@ -151,17 +149,18 @@ func Scan(r *os.Root, o Options) (List, error) {
 				return fmt.Errorf("%s: %w", Path(p), err)
 			}
 		}
-		out = append(out, e)
 		if e.Kind != Dir {
+			out = append(out, e)
 			return nil
 		}
-		names, err := readDir(r, p, fi, o.FailXattrs)
+		names, err := readDir(r, p, fi, &e)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) && p != "." {
 				return nil
 			}
 			return fmt.Errorf("%s: %w", Path(p), err)
 		}
+		out = append(out, e)
 		for _, n := range names {
 			if err := walk(filepath.Join(p, n)); err != nil {
 				return err
@@ -209,7 +208,7 @@ func fromInfo(p string, fi fs.FileInfo) Entry {
 	return e
 }
 
-func readDir(r *os.Root, p string, want fs.FileInfo, failXattrs bool) ([]string, error) {
+func readDir(r *os.Root, p string, want fs.FileInfo, e *Entry) ([]string, error) {
 	d, err := r.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_DIRECTORY, 0)
 	if err != nil {
 		return nil, err
@@ -220,10 +219,8 @@ func readDir(r *os.Root, p string, want fs.FileInfo, failXattrs bool) ([]string,
 	} else if !os.SameFile(got, want) {
 		return nil, errors.New("replaced while it was being read")
 	}
-	if failXattrs {
-		if err := checkXattrs(d); err != nil {
-			return nil, err
-		}
+	if e.Xattrs, e.Unsupported, err = ReadXattrs(d); err != nil {
+		return nil, err
 	}
 	return d.Readdirnames(-1)
 }
@@ -273,16 +270,14 @@ func readOnce(r *os.Root, p string, o Options) (Entry, error) {
 		return Entry{}, err
 	}
 	defer f.Close()
-	if o.FailXattrs {
-		if err := checkXattrs(f); err != nil {
-			return Entry{}, err
-		}
-	}
 	before, err := f.Stat()
 	if err != nil {
 		return Entry{}, err
 	}
 	e := fromInfo(p, before)
+	if e.Xattrs, e.Unsupported, err = ReadXattrs(f); err != nil {
+		return Entry{}, err
+	}
 	h, php := sha256.New(), &PHPDetector{}
 	w := []io.Writer{h, php}
 	var blob Blob
@@ -312,17 +307,6 @@ func readOnce(r *os.Root, p string, o Options) (Entry, error) {
 		}
 	}
 	return e, nil
-}
-
-func checkXattrs(f *os.File) error {
-	n, err := syscall.Listxattr(fmt.Sprintf("/proc/self/fd/%d", f.Fd()), nil)
-	if err != nil && !errors.Is(err, syscall.ENOTSUP) {
-		return err
-	}
-	if n > 0 {
-		return ErrXattrs
-	}
-	return nil
 }
 
 // PHPDetector finds PHP opening tags in a stream, whatever the file is called.
@@ -367,7 +351,7 @@ func Diff(old, new List) []Change {
 			out = append(out, Change{a.Path, "deleted", a, nil})
 		case a.Kind != b.Kind || a.SHA256 != b.SHA256 || a.Target != b.Target:
 			out = append(out, Change{a.Path, "modified", a, b})
-		case a.UID != b.UID || a.GID != b.GID || a.Kind != Link && a.Mode != b.Mode:
+		case a.UID != b.UID || a.GID != b.GID || a.Kind != Link && a.Mode != b.Mode, !a.Xattrs.Equal(b.Xattrs):
 			out = append(out, Change{a.Path, "permissions", a, b})
 		}
 	}
