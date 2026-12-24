@@ -13,7 +13,7 @@ Defyntra helps a website on a Linux server recover from a hack. It notices chang
 |---|---|
 | **Watch** | Notices changed files at once and keeps a copy of web shells, even if they delete themselves. Reports shells and tools started by PHP. Every 30 seconds it also compares the whole site with a clean snapshot. Alerts go to the log and Telegram |
 | **Freeze** | Records running processes and connections, stops PHP, and blocks new outgoing connections of the web user. nginx and SSH keep running |
-| **Rewind** | Builds a clean copy next to the site, verifies every file, then swaps the two in one atomic step |
+| **Rewind** | Builds a clean copy on the same disk, verifies every file, then swaps the two in one atomic step |
 | **Undo** | The previous state is always kept, so a rewind can be reversed |
 | **Backup** | Every 6 hours, copies files, snapshots and MySQL databases to another machine that refuses deletion. [How to set it up](docs/backup.md) |
 | **Restore** | Builds a clean site on a new server from such a backup |
@@ -30,7 +30,10 @@ Only you can start a freeze or a rewind. Nothing happens automatically, there is
 - Detecting started programs does not work in most containers, including OpenVZ and LXC servers. `defyntra status` tells you.
 - Updating plugins from the WordPress dashboard looks like an attack on the code. Take a new snapshot afterwards, once you have checked the list.
 - A freeze does not survive a reboot. Data can still leave through DNS or connections that were already open and belong to other services.
-- It refuses sites that contain mount points, extended attributes or ACLs, and sites whose parent folder is not controlled by root. The common `/home/user/public_html` layout is therefore not supported yet.
+- **In a home directory it protects only the site folder.** With `/home/user/public_html`, an attacker can also change `.ssh/authorized_keys`, `.bashrc` and the user's cron jobs. Check those yourself after a hack.
+- If an attacker deletes or moves the whole site folder, a rewind brings back the snapshot, but not the uploads made after it. Those are only in your backup, or in the moved folder.
+- One installation protects one site. A freeze stops PHP for every site that uses the same service.
+- It refuses sites that contain mount points or attributes it cannot restore. That includes SELinux labels, so AlmaLinux, Rocky Linux and Fedora are not supported with SELinux enabled. It also refuses paths that contain links, and folders that everyone can write to.
 
 ## Try it
 
@@ -70,9 +73,11 @@ sudo defyntra release
 
 - A process is killed at each step of a rewind and of an undo. The site must be exactly in the old or the new state.
 - Random damage, random kills and rewinds, repeated. 1,000 rounds were run without losing a file.
+- The owner of a home directory keeps replacing the site with a link to another folder while root rewinds it. Nothing outside the site may change.
 - A full disk, damaged snapshots, and files that arrive during the swap.
 - CI runs a complete incident on a real systemd machine: web shell, freeze, rewind, release, uninstall.
 - CI also runs a web shell that starts a program and deletes itself within one request, and checks that deploys, mail, image tools and restarts raise no alarm.
+- CI also runs a site in `/home/alice/public_html` with PHP running as `alice`, and an attack that replaces the site folder with a link to `/etc`.
 - CI also lets an attacker with root try to delete and overwrite every backup file, destroys the site and database, and restores both from the backup.
 
 A real power cut has not been tested. See [docs/design.md](docs/design.md) for the reasoning, and [lab/](lab/) for the database experiments, including the failures.

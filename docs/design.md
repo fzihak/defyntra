@@ -2,7 +2,7 @@
 
 ## Who we defend against
 
-An attacker who can run code as the web user (`www-data`) and change the site at any moment, including while Defyntra works. An attacker with root is out of scope: nothing on that machine can be trusted any more.
+An attacker who can run code as the web user (`www-data`, or the owner of a home directory) and change the site at any moment, including while Defyntra works. An attacker with root is out of scope: nothing on that machine can be trusted any more.
 
 ## Rules that must never break
 
@@ -15,7 +15,9 @@ An attacker who can run code as the web user (`www-data`) and change the site at
 
 ## Reading a hostile directory
 
-All access goes through Go's `os.Root`, so a symbolic link swapped in at the wrong moment cannot lead outside the site. Files are opened without blocking and compared with what was seen before, so a pipe or a device cannot take their place. Defyntra refuses to work if anyone but root can rename a folder above the site.
+All access goes through Go's `os.Root`, so a symbolic link swapped in at the wrong moment cannot lead outside the site. Files are opened without blocking and compared with what was seen before, so a pipe or a device cannot take their place.
+
+The folder above the site may belong to the attacker, as in `/home/user/public_html`. The path is therefore opened one folder at a time, and a link at any level is refused.
 
 Changes are found by change time (`ctime`), inode, size and modification time, then confirmed by SHA-256. An attacker without root can reset the modification time but not `ctime`.
 
@@ -37,13 +39,19 @@ To prevent floods, checks caused by events use at most about a tenth of the time
 
 1. Compare the site with a snapshot and show the plan. The plan has an ID that covers every restore and removal. Applying needs that ID, so what you approved is what happens.
 2. Write a journal.
-3. Build a full copy in a private folder next to the site. Every file is checked against its SHA-256.
+3. Build a full copy in a private folder. It is placed in the deepest folder above the site that only root can change, for example `/home`. It must be on the same file system. Every file is checked against its SHA-256.
 4. Read the copy again and compare it with the target.
 5. Swap the two folders with one `renameat2(RENAME_EXCHANGE)` call. There is no moment without a site.
 6. Compare the old state with the plan, and report files that arrived in between.
 7. Close the old state to everyone but root. It may hold a web shell.
 
-After a crash, the journal and the inode of the site folder show whether the swap happened. If it did, the remaining steps are completed. If not, the unfinished copy is removed. Either way the site is not changed by recovery.
+After a crash, the journal and the inode of the private folder show whether the swap happened. The site folder is not used for this decision, because its owner can move it at any time. If it did, the remaining steps are completed. If not, the unfinished copy is removed. Either way the site is not changed by recovery.
+
+The owner of the parent folder can replace the site in the instant before the swap. Then the swap stores the replacement instead of the previous state. Defyntra compares the inode, leaves the unexpected object alone, and prints a warning. A freeze first makes this unlikely, but does not stop cron jobs or SSH sessions of that user.
+
+If the site folder is missing, or is a link or a file, everything comes from the snapshot.
+
+ACLs and `user.*` attributes are saved and restored. A snapshot is refused if a file has any other attribute, because finding that out during an attack is too late.
 
 New files in content folders are kept only if they are passive: no PHP code inside, no active file type anywhere in the name, no execute permission, no link. Changed files are always restored, and the changed version stays in the old state.
 
