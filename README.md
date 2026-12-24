@@ -28,6 +28,7 @@ Only you can start a freeze or a rewind. Nothing happens automatically, there is
 - Snapshots are on the same server. Without the separate backup, losing the server loses everything.
 - Instant watching can miss things, and the regular check only sees what is still there. An attacker who works entirely inside PHP, without starting a program or writing a file, is not noticed.
 - Detecting started programs does not work in most containers, including OpenVZ and LXC servers. `defyntra status` tells you.
+- On a very busy server, a program that ends within moments is still reported, but often without its name.
 - Updating plugins from the WordPress dashboard looks like an attack on the code. Take a new snapshot afterwards, once you have checked the list.
 - A freeze does not survive a reboot. Data can still leave through DNS or connections that were already open and belong to other services.
 - **In a home directory it protects only the site folder.** With `/home/user/public_html`, an attacker can also change `.ssh/authorized_keys`, `.bashrc` and the user's cron jobs. Check those yourself after a hack.
