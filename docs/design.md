@@ -19,6 +19,20 @@ All access goes through Go's `os.Root`, so a symbolic link swapped in at the wro
 
 Changes are found by change time (`ctime`), inode, size and modification time, then confirmed by SHA-256. An attacker without root can reset the modification time but not `ctime`.
 
+## Watching at once
+
+The full comparison every 30 seconds is the base. Two faster sources add to it, and neither is trusted to be complete.
+
+**Files.** inotify watches every folder. A file that could run code is copied as soon as it is written. If it is gone at the next check, the copy becomes an incident of its own. Folders are watched through an open descriptor, so a swapped link cannot redirect the watch. When events are lost, or a rewind replaces the site folder, the watch is built again.
+
+**Programs.** The kernel reports each new process. One belongs to the site if it is in the control group of a unit from `freeze_units` and does not run as root, or if it descends from such a process. The arguments stay on the server and are not sent to Telegram, because they may hold passwords.
+
+The watcher does not hold `CAP_SYS_PTRACE`, so it knows the name and arguments of a program but not its exact file. Someone who starts a program directly from PHP under a false name such as `sendmail` can hide it. Starting it through a shell does not hide it.
+
+It does hold `CAP_NET_ADMIN`, which Linux requires for these events.
+
+To prevent floods, checks caused by events use at most about a tenth of the time, programs are grouped for 30 seconds, and repeated ones are listed once an hour.
+
 ## Rewind
 
 1. Compare the site with a snapshot and show the plan. The plan has an ID that covers every restore and removal. Applying needs that ID, so what you approved is what happens.

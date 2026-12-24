@@ -11,7 +11,7 @@ Defyntra helps a website on a Linux server recover from a hack. It notices chang
 
 | Step | What happens |
 |---|---|
-| **Watch** | Compares the site with a clean snapshot every 30 seconds. Alerts on web shells, changed code and new links, in the log and on Telegram |
+| **Watch** | Notices changed files at once and keeps a copy of web shells, even if they delete themselves. Reports shells and tools started by PHP. Every 30 seconds it also compares the whole site with a clean snapshot. Alerts go to the log and Telegram |
 | **Freeze** | Records running processes and connections, stops PHP, and blocks new outgoing connections of the web user. nginx and SSH keep running |
 | **Rewind** | Builds a clean copy next to the site, verifies every file, then swaps the two in one atomic step |
 | **Undo** | The previous state is always kept, so a rewind can be reversed |
@@ -26,7 +26,9 @@ Only you can start a freeze or a rewind. Nothing happens automatically, there is
 - **It does not close the hole.** Update the site and change passwords before you release it.
 - **It cannot help once an attacker is root.** They can disable Defyntra and delete its snapshots. Restore a backup on a new server.
 - Snapshots are on the same server. Without the separate backup, losing the server loses everything.
-- A file that exists for less than one check interval can be missed.
+- Instant watching can miss things, and the regular check only sees what is still there. An attacker who works entirely inside PHP, without starting a program or writing a file, is not noticed.
+- Detecting started programs does not work in most containers, including OpenVZ and LXC servers. `defyntra status` tells you.
+- Updating plugins from the WordPress dashboard looks like an attack on the code. Take a new snapshot afterwards, once you have checked the list.
 - A freeze does not survive a reboot. Data can still leave through DNS or connections that were already open and belong to other services.
 - It refuses sites that contain mount points, extended attributes or ACLs, and sites whose parent folder is not controlled by root. The common `/home/user/public_html` layout is therefore not supported yet.
 
@@ -60,6 +62,8 @@ sudo defyntra rewind --apply PLAN   # PLAN is printed by the command above
 sudo defyntra release
 ```
 
+**Normal programs:** mail and image tools started by the site are ignored. If your site starts others, add their names to `allowed_programs` in `/etc/defyntra/config.json` and restart the service. An allowed program is never reported, whatever it is used for.
+
 **Telegram alerts:** put the bot token in `/etc/defyntra/telegram` with mode 600, set `telegram.token_file` and `telegram.chat_id` in `/etc/defyntra/config.json`, and run `sudo defyntra test-alert`.
 
 ## How it is tested
@@ -68,6 +72,7 @@ sudo defyntra release
 - Random damage, random kills and rewinds, repeated. 1,000 rounds were run without losing a file.
 - A full disk, damaged snapshots, and files that arrive during the swap.
 - CI runs a complete incident on a real systemd machine: web shell, freeze, rewind, release, uninstall.
+- CI also runs a web shell that starts a program and deletes itself within one request, and checks that deploys, mail, image tools and restarts raise no alarm.
 - CI also lets an attacker with root try to delete and overwrite every backup file, destroys the site and database, and restores both from the backup.
 
 A real power cut has not been tested. See [docs/design.md](docs/design.md) for the reasoning, and [lab/](lab/) for the database experiments, including the failures.
