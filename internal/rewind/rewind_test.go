@@ -46,6 +46,7 @@ func newSite(t testing.TB) (*config.Config, *store.Store) {
 	must(t, os.Lchown(c.Site+"/uploads", web, web))
 	must(t, os.Chmod(c.Site+"/uploads", os.ModeSetgid|0o775))
 	must(t, c.Validate())
+	must(t, c.CheckSite())
 	must(t, c.Prepare())
 	st := store.Open(c.StateDir)
 	_, err = st.Create(c.Site, "test", nil)
@@ -186,12 +187,12 @@ func TestRefusals(t *testing.T) {
 	}
 
 	parent := filepath.Dir(c.Site)
-	must(t, os.Chown(parent, web, web))
+	must(t, os.Chmod(parent, 0o777))
 	if _, err := Apply(c, st, plan(t, c, st)); err == nil {
-		t.Fatal("accepted a parent directory owned by the web user")
+		t.Fatal("accepted a parent directory that everyone can change")
 	}
 	unchanged("parent")
-	must(t, os.Chown(parent, 0, 0))
+	must(t, os.Chmod(parent, 0o755))
 
 	snap, err := st.Load("")
 	must(t, err)
@@ -339,11 +340,34 @@ func settle(t *testing.T, c *config.Config, a, b tree.List) string {
 	return ""
 }
 
+func anchorOf(t testing.TB, c *config.Config) string {
+	t.Helper()
+	a, err := fsx.Anchor(c.Site)
+	must(t, err)
+	return a
+}
+
+// inHome gives the folder above the site to the web user, as in /home/user/public_html.
+func inHome(t testing.TB, c *config.Config) {
+	t.Helper()
+	must(t, os.Chown(filepath.Dir(c.Site), web, web))
+	must(t, c.CheckSite())
+	if a, err := fsx.Anchor(c.Site); err != nil || a != filepath.Dir(c.StateDir) {
+		t.Fatalf("anchor %q %v", a, err)
+	}
+}
+
 func TestCrashAtEveryStep(t *testing.T) {
+	t.Run("plain", func(t *testing.T) { crashAtEveryStep(t, func(testing.TB, *config.Config) {}) })
+	t.Run("home", func(t *testing.T) { crashAtEveryStep(t, inHome) })
+}
+
+func crashAtEveryStep(t *testing.T, place func(testing.TB, *config.Config)) {
 	want := map[string]string{"journal": "before", "stage": "before", "half": "before", "built": "before", "verified": "before", "ready": "before", "exchanged": "after"}
 	for point, state := range want {
 		t.Run(point, func(t *testing.T) {
 			c, st := newSite(t)
+			place(t, c)
 			hack(t, c)
 			hacked := scan(t, c.Site)
 			healed := plan(t, c, st).target
@@ -351,7 +375,7 @@ func TestCrashAtEveryStep(t *testing.T) {
 			if got := settle(t, c, hacked, healed); got != state {
 				t.Fatalf("site is in state %q", got)
 			}
-			left, _ := filepath.Glob(filepath.Dir(c.Site) + "/" + prefix + "*")
+			left, _ := filepath.Glob(anchorOf(t, c) + "/" + prefix + "*")
 			if n := map[string]int{"before": 0, "after": 1}[state]; len(left) != n {
 				t.Fatalf("stored states: %v", left)
 			}
@@ -370,6 +394,7 @@ func TestCrashAtEveryStep(t *testing.T) {
 	for _, point := range []string{"journal", "ready", "exchanged"} {
 		t.Run("undo-"+point, func(t *testing.T) {
 			c, st := newSite(t)
+			place(t, c)
 			hack(t, c)
 			hacked := scan(t, c.Site)
 			s, err := Apply(c, st, plan(t, c, st))
@@ -404,6 +429,9 @@ func TestManyAttacks(t *testing.T) {
 	t.Logf("seed %d, %d rounds", seed, rounds)
 	R := rand.New(rand.NewSource(seed))
 	c, st := newSite(t)
+	if seed%2 == 0 {
+		inHome(t, c)
+	}
 	original := []string{"index.php", "lib/a.php", "lib/b.php", "uploads/old.jpg", "empty", "নাম.txt", "bad\xff\n.txt", "link", "lib", "uploads"}
 	uploads := map[string]string{}
 	kills := map[string]int{}

@@ -1,8 +1,10 @@
 package rewind
 
 import (
+	"errors"
 	"os"
 
+	"github.com/fzihak/defyntra/internal/fsx"
 	"github.com/fzihak/defyntra/internal/store"
 	"github.com/fzihak/defyntra/internal/tree"
 )
@@ -17,6 +19,9 @@ func Export(st *store.Store, snap *store.Snapshot, site string, contentDirs []st
 	if err != nil {
 		return nil, err
 	}
+	if p.Gone {
+		return nil, errors.New("the backup does not hold the site folder")
+	}
 	for i := range p.target {
 		if p.target[i].Kind == tree.File {
 			p.target[i].Mode &^= 0o6000
@@ -28,5 +33,9 @@ func Export(st *store.Store, snap *store.Snapshot, site string, contentDirs []st
 	if err := fill(st, site, dest, p); err != nil {
 		return nil, err
 	}
-	return p, setTop(dest, p.target[0])
+	id, err := fsx.DirID(dest)
+	if err != nil {
+		return nil, err
+	}
+	return p, setTop(dest, id, p.target[0])
 }

@@ -30,6 +30,7 @@ type Swap struct {
 	Site     string    `json:"site"`
 	Other    string    `json:"other"` // before the swap: the new state; after it: the previous state
 	Incoming fsx.ID    `json:"incoming"`
+	Outgoing fsx.ID    `json:"outgoing"` // what stood at Site; zero if nothing did
 	// SiteTop is how the top directory of the outgoing state looked. Other is
 	// closed to everyone but root while it is stored.
 	SiteTop  tree.Entry  `json:"site_top"`
@@ -73,7 +74,7 @@ func List(c *config.Config) ([]*Swap, error) {
 }
 
 func checkPlace(c *config.Config) error {
-	if err := c.Validate(); err != nil {
+	if err := errors.Join(c.Validate(), c.CheckSite()); err != nil {
 		return err
 	}
 	mounts, err := fsx.MountsUnder(c.Site)
@@ -95,14 +96,19 @@ func Apply(c *config.Config, st *store.Store, p *Plan) (*Swap, error) {
 	for _, e := range p.target {
 		need += e.Size + 4096
 	}
-	if free, err := fsx.Free(filepath.Dir(c.Site)); err != nil {
+	anchor, err := fsx.Anchor(c.Site)
+	if err != nil {
+		return nil, err
+	}
+	if free, err := fsx.Free(anchor); err != nil {
 		return nil, err
 	} else if free < need {
 		return nil, fmt.Errorf("not enough disk space: need %d MB, have %d MB", need>>20, free>>20)
 	}
 	now := time.Now().UTC()
 	s := &Swap{ID: now.Format("20060102T150405.000000Z"), Kind: "rewind", Status: pending, Started: now, Snapshot: p.Snapshot.ID, Site: c.Site, Actions: p.Actions}
-	s.Other = filepath.Join(filepath.Dir(c.Site), prefix+s.ID)
+	// Where only root can reach it, even if the site is in a home directory.
+	s.Other = filepath.Join(anchor, prefix+s.ID)
 	if err := fsx.WriteJSON(journal(c, s.ID), s); err != nil {
 		return nil, err
 	}
@@ -144,12 +150,15 @@ func fill(st *store.Store, site, dest string, p *Plan) error {
 	if len(p.target) == 0 || p.target[0].Path != "." || p.target[0].Kind != tree.Dir {
 		return errors.New("snapshot has no top directory")
 	}
-	live, err := os.OpenRoot(site)
-	if err != nil {
-		return err
+	var live *os.Root
+	if len(p.kept) > 0 {
+		var err error
+		if live, err = fsx.OpenRoot(site); err != nil {
+			return err
+		}
+		defer live.Close()
 	}
-	defer live.Close()
-	stage, err := os.OpenRoot(dest)
+	stage, err := fsx.OpenRoot(dest)
 	if err != nil {
 		return err
 	}
@@ -241,9 +250,20 @@ func fileMode(m uint32) fs.FileMode {
 	return out
 }
 
-// setTop opens or closes the top directory of a state. Its parent is trusted.
-func setTop(path string, e tree.Entry) error {
-	r, err := os.OpenRoot(path)
+// setTop opens or closes the top directory of a state. It does nothing unless
+// the directory is the expected one.
+func setTop(path string, want fsx.ID, e tree.Entry) error {
+	d, err := fsx.OpenDir(path)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if id, err := fsx.FileID(d); err != nil {
+		return err
+	} else if id != want {
+		return fmt.Errorf("%s is not the expected folder; it was left alone", path)
+	}
+	r, err := os.OpenRoot(fmt.Sprintf("/proc/self/fd/%d", d.Fd()))
 	if err != nil {
 		return err
 	}
@@ -253,47 +273,70 @@ func setTop(path string, e tree.Entry) error {
 }
 
 func exchange(c *config.Config, s *Swap) error {
-	r, err := os.OpenRoot(s.Site)
+	parent, err := fsx.OpenDir(filepath.Dir(s.Site))
 	if err != nil {
 		return err
 	}
-	defer r.Close()
-	fi, err := r.Lstat(".")
+	defer parent.Close()
+	anchor, err := fsx.OpenDir(filepath.Dir(s.Other))
 	if err != nil {
 		return err
 	}
-	st := fi.Sys().(*syscall.Stat_t)
-	s.SiteTop = tree.Entry{Path: ".", Kind: tree.Dir, Mode: st.Mode & 0o7777, UID: st.Uid, GID: st.Gid, MTime: fi.ModTime().UnixNano()}
+	defer anchor.Close()
+	here := fmt.Sprintf("/proc/self/fd/%d/%s", parent.Fd(), filepath.Base(s.Site))
+	id, fi, err := fsx.Stat(here)
+	if err == nil {
+		st := fi.Sys().(*syscall.Stat_t)
+		s.Outgoing = id
+		s.SiteTop = tree.Entry{Path: ".", Kind: tree.Other, Mode: st.Mode & 0o7777, UID: st.Uid, GID: st.Gid, MTime: fi.ModTime().UnixNano()}
+		if fi.IsDir() {
+			s.SiteTop.Kind = tree.Dir
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	if err := fsx.WriteJSON(journal(c, s.ID), s); err != nil {
 		return err
 	}
-	if err := setTop(s.Other, s.OtherTop); err != nil {
+	if err := setTop(s.Other, s.Incoming, s.OtherTop); err != nil {
 		return err
 	}
 	step("ready")
-	return fsx.Exchange(s.Site, s.Other)
+	if s.Outgoing == (fsx.ID{}) {
+		return fsx.Move(anchor, filepath.Base(s.Other), parent, filepath.Base(s.Site))
+	}
+	return fsx.Exchange(parent, filepath.Base(s.Site), anchor, filepath.Base(s.Other))
 }
 
 // finish runs after the swap. The site is already good, so problems here are
 // reported as warnings and never undo the swap.
 func finish(c *config.Config, s *Swap, before tree.List) error {
 	var problems []error
-	problems = append(problems, fsx.SyncDir(filepath.Dir(s.Site)))
-	if before != nil {
-		if r, err := os.OpenRoot(s.Other); err != nil {
+	for _, d := range []string{filepath.Dir(s.Site), filepath.Dir(s.Other)} {
+		if f, err := fsx.OpenDir(d); err != nil {
 			problems = append(problems, err)
 		} else {
-			now, err := tree.Scan(r, tree.Options{Previous: before.Map()})
-			r.Close()
-			problems = append(problems, err)
-			if err == nil {
-				for _, d := range tree.Diff(before, now) {
-					s.Late = append(s.Late, d.Path)
-				}
-			}
+			problems = append(problems, f.Sync())
+			f.Close()
 		}
 	}
-	problems = append(problems, lockAway(s))
+	if s.SiteTop.Kind == tree.Dir {
+		// Whoever owns the parent can replace the site in the last moment. Then
+		// something else was stored, and it must not be opened as if it were the site.
+		if id, _, err := fsx.Stat(s.Other); err != nil || id != s.Outgoing {
+			problems = append(problems, fmt.Errorf("someone replaced the site folder during the swap. The clean site is in place, but %s does not hold the previous state. Stop all processes of the site owner and look for a moved copy", s.Other))
+		} else {
+			if before != nil {
+				late, err := changes(s.Other, before)
+				s.Late = late
+				problems = append(problems, err)
+			}
+			problems = append(problems, lockAway(s))
+		}
+	}
+	if id, err := fsx.DirID(s.Site); err != nil || id != s.Incoming {
+		problems = append(problems, errors.New("the site folder was replaced again right after the swap. Stop all processes of the site owner, then rewind again"))
+	}
 	if err := errors.Join(problems...); err != nil {
 		s.Warning = err.Error()
 	}
@@ -301,38 +344,75 @@ func finish(c *config.Config, s *Swap, before tree.List) error {
 	return fsx.WriteJSON(journal(c, s.ID), s)
 }
 
-// lockAway closes the stored state to everyone but root. It may hold a web shell.
-func lockAway(s *Swap) error {
-	e := s.SiteTop
-	e.UID, e.GID, e.Mode = 0, 0, 0o700
-	return setTop(s.Other, e)
+func changes(path string, before tree.List) ([]tree.Path, error) {
+	r, err := fsx.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	now, err := tree.Scan(r, tree.Options{Previous: before.Map()})
+	if err != nil {
+		return nil, err
+	}
+	var out []tree.Path
+	for _, d := range tree.Diff(before, now) {
+		out = append(out, d.Path)
+	}
+	return out, nil
 }
+
+func closed(e tree.Entry) tree.Entry {
+	e.UID, e.GID, e.Mode = 0, 0, 0o700
+	return e
+}
+
+// lockAway closes the stored state to everyone but root. It may hold a web shell.
+func lockAway(s *Swap) error { return setTop(s.Other, s.Outgoing, closed(s.SiteTop)) }
 
 // cancel removes an unfinished rewind, or closes the stored state again after
 // an unfinished undo. The site itself was never touched.
 func cancel(c *config.Config, s *Swap) error {
-	if id, _, err := fsx.Stat(s.Site); err != nil {
+	anchor, err := fsx.Anchor(s.Site)
+	if err != nil {
 		return err
-	} else if id == s.Incoming {
-		return errors.New("refusing to cancel a swap that already happened")
 	}
-	if filepath.Dir(s.Other) != filepath.Dir(s.Site) || !strings.HasPrefix(filepath.Base(s.Other), prefix) {
+	if filepath.Dir(s.Other) != anchor || !strings.HasPrefix(filepath.Base(s.Other), prefix) {
 		return fmt.Errorf("unexpected path in journal: %s", s.Other)
 	}
-	var err error
-	if s.Kind == "rewind" {
-		// Only ever a copy that this rewind made itself.
+	id, _, err := fsx.Stat(s.Other)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && s.Incoming == (fsx.ID{}):
+		err = nil // stopped before anything was created
+	case err != nil:
+		return err
+	case s.Incoming == (fsx.ID{}):
+		err = os.Remove(s.Other) // created a moment ago, so it must be empty
+	case id != s.Incoming:
+		return errors.New("refusing to cancel a swap that already happened")
+	case s.Kind == "rewind":
+		// Only ever the copy that this rewind made itself.
 		err = os.RemoveAll(s.Other)
-	} else {
-		e := s.OtherTop
-		e.UID, e.GID, e.Mode = 0, 0, 0o700
-		err = setTop(s.Other, e)
+	default:
+		err = setTop(s.Other, s.Incoming, closed(s.OtherTop))
 	}
 	if err != nil {
 		return err
 	}
 	s.Status = cancelled
 	return fsx.WriteJSON(journal(c, s.ID), s)
+}
+
+// happened decides whether the swap took place. It looks only at Other, whose
+// folder belongs to root. The site may be moved around by its owner.
+func happened(s *Swap) (bool, error) {
+	if s.Incoming == (fsx.ID{}) {
+		return false, nil
+	}
+	id, _, err := fsx.Stat(s.Other)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil // moved into the place of a missing site
+	}
+	return id != s.Incoming, err
 }
 
 // Recover completes or cancels work that a crash interrupted. The caller holds the lock.
@@ -346,18 +426,18 @@ func Recover(c *config.Config) ([]string, error) {
 		if s.Status != pending {
 			continue
 		}
-		if err := fsx.TrustedParents(s.Site); err != nil {
-			return did, err
-		}
-		id, _, err := fsx.Stat(s.Site)
+		yes, err := happened(s)
 		if err != nil {
 			return did, err
 		}
-		if s.Incoming != (fsx.ID{}) && id == s.Incoming {
+		if yes {
 			if err := finish(c, s, nil); err != nil {
 				return did, err
 			}
 			did = append(did, fmt.Sprintf("completed interrupted %s %s", s.Kind, s.ID))
+			if s.Warning != "" {
+				did = append(did, "WARNING: "+s.Warning)
+			}
 			continue
 		}
 		if err := cancel(c, s); err != nil {
@@ -398,9 +478,15 @@ func Undo(c *config.Config) (*Swap, error) {
 	if last.Site != c.Site {
 		return nil, fmt.Errorf("the last rewind was for %s", last.Site)
 	}
+	if last.SiteTop.Kind != tree.Dir {
+		return nil, errors.New("there was no site folder before the last rewind, so there is nothing to return to")
+	}
 	id, _, err := fsx.Stat(last.Other)
 	if err != nil {
 		return nil, fmt.Errorf("the previous state is gone: %w", err)
+	}
+	if id != last.Outgoing {
+		return nil, fmt.Errorf("%s is not the previous state", last.Other)
 	}
 	now := time.Now().UTC()
 	s := &Swap{ID: now.Format("20060102T150405.000000Z"), Kind: "undo", Status: pending, Started: now, Snapshot: last.Snapshot, Site: c.Site,

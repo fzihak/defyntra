@@ -61,11 +61,11 @@ type Files struct {
 
 // WatchFiles starts watching. Close it and start again when Stale reports true.
 func WatchFiles(site string, content []string, st *store.Store) (*Files, error) {
-	id, _, err := fsx.Stat(site)
+	id, err := fsx.DirID(site)
 	if err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(site)
+	root, err := fsx.OpenRoot(site)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func (f *Files) Close() {
 
 // Stale reports whether the site folder was replaced, or watching ended.
 func (f *Files) Stale() bool {
-	id, _, err := fsx.Stat(f.site)
+	id, err := fsx.DirID(f.site)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return err != nil || id != f.id || f.lost || f.err != nil

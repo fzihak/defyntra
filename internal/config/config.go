@@ -68,23 +68,55 @@ func Load(path string) (*Config, error) {
 	return &c, c.Validate()
 }
 
+// CheckSite refuses places where a rewind could not work safely. It is not part
+// of Validate: an attacker who breaks the site folder must not be able to stop
+// commands such as freeze.
+func (c *Config) CheckSite() error {
+	anchor, err := fsx.Anchor(c.Site)
+	if err != nil {
+		return err
+	}
+	if anchor == "/" {
+		return fmt.Errorf("site: no folder above %s except / belongs to root alone, so there is no safe place next to it", c.Site)
+	}
+	parent, err := fsx.OpenDir(filepath.Dir(c.Site))
+	if err != nil {
+		return fmt.Errorf("site: %w (links in the path are not allowed)", err)
+	}
+	defer parent.Close()
+	for dir := filepath.Dir(c.Site); dir != anchor; dir = filepath.Dir(dir) {
+		if _, fi, err := fsx.Stat(dir); err != nil {
+			return err
+		} else if fi.Mode().Perm()&0o002 != 0 {
+			return fmt.Errorf("site: %s is writable by everyone", dir)
+		}
+	}
+	a, err := fsx.DirID(anchor)
+	if err != nil {
+		return err
+	}
+	p, err := fsx.FileID(parent)
+	if err != nil {
+		return err
+	}
+	if a.Dev != p.Dev {
+		return fmt.Errorf("site: %s and %s are on different file systems, so they cannot be swapped", anchor, filepath.Dir(c.Site))
+	}
+	return nil
+}
+
 // Validate refuses any setting that would make Defyntra unsafe to run.
 func (c *Config) Validate() error {
 	for name, p := range map[string]string{"site": c.Site, "state_dir": c.StateDir} {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p || strings.Count(p, "/") < 2 {
 			return fmt.Errorf("%s %q must be a clean absolute path at least two levels deep", name, p)
 		}
-		if err := fsx.TrustedParents(p); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
+	}
+	if err := fsx.TrustedParents(c.StateDir); err != nil {
+		return fmt.Errorf("state_dir: %w", err)
 	}
 	if within(c.Site, c.StateDir) || within(c.StateDir, c.Site) {
 		return errors.New("site and state_dir must not contain each other")
-	}
-	if _, fi, err := fsx.Stat(c.Site); err != nil {
-		return err
-	} else if !fi.IsDir() {
-		return fmt.Errorf("site %s must be a real directory, not a link", c.Site)
 	}
 	for _, d := range c.ContentDirs {
 		if !filepath.IsLocal(d) || filepath.Clean(d) != d || d == "." {

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	osuser "os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -289,8 +290,31 @@ func initialize(fs *flag.FlagSet, parse func(int) error, path string) error {
 			c.FreezeUnits = append(c.FreezeUnits, "php"+filepath.Base(filepath.Dir(n))+"-fpm.service")
 		}
 	}
-	if err := c.Validate(); err != nil {
+	if err := errors.Join(c.Validate(), c.CheckSite()); err != nil {
 		return err
+	}
+	if _, err := fsx.DirID(c.Site); err != nil {
+		return err
+	}
+	if err := fsx.TrustedParents(c.Site); err != nil {
+		// In a home directory PHP normally runs as its owner.
+		_, fi, err := fsx.Stat(c.Site)
+		if err != nil {
+			return err
+		}
+		owner, err := osuser.LookupId(strconv.Itoa(int(fi.Sys().(*syscall.Stat_t).Uid)))
+		if err != nil {
+			return err
+		}
+		given := false
+		fs.Visit(func(f *flag.Flag) { given = given || f.Name == "web-user" })
+		if !given && owner.Uid != "0" {
+			c.WebUser = owner.Username
+		}
+		fmt.Printf(`NOTE: %s can change the folder above this site.
+  Defyntra only protects the site folder. After a hack, also check the rest of
+  the home directory: .ssh/authorized_keys, .bashrc and "crontab -l".
+`, owner.Username)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -304,7 +328,7 @@ func initialize(fs *flag.FlagSet, parse func(int) error, path string) error {
 	if err := fsx.WriteJSON(path, c); err != nil {
 		return err
 	}
-	fmt.Printf("Wrote %s\n  application: %s\n  content folders: %v\n  freeze stops: %v\n", path, app, c.ContentDirs, c.FreezeUnits)
+	fmt.Printf("Wrote %s\n  application: %s\n  content folders: %v\n  web user: %s\n  freeze stops: %v (with every other site that uses it)\n", path, app, c.ContentDirs, c.WebUser, c.FreezeUnits)
 	if len(c.FreezeUnits) == 0 {
 		fmt.Println("WARNING: no PHP service found. Set freeze_units, or freeze cannot stop site code.")
 	}
@@ -360,7 +384,7 @@ func deploy(c *config.Config, st *store.Store, args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := os.OpenRoot(c.Site)
+	r, err := fsx.OpenRoot(c.Site)
 	if err != nil {
 		return err
 	}
@@ -434,7 +458,11 @@ func doRewind(c *config.Config, st *store.Store, to, apply string, live bool) er
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Done. The previous state, including all evidence, is kept in %s\n", s.Other)
+	if s.SiteTop.Kind == "" {
+		fmt.Println("Done. There was no previous site folder to keep.")
+	} else {
+		fmt.Printf("Done. The previous state, including all evidence, is kept in %s\n", s.Other)
+	}
 	warn(s)
 	fmt.Println("Files are back, but the way in is probably still open, and the database was not touched.\nBefore you run \"defyntra release\": update the site, change passwords and keys, and check the database for new admin users.")
 	return nil
@@ -454,6 +482,9 @@ func warn(s *rewind.Swap) {
 
 func show(w io.Writer, p *rewind.Plan) {
 	fmt.Fprintf(w, "Rewind to snapshot %s from %s\n", p.Snapshot.ID, p.Snapshot.Created.Format("2006-01-02 15:04:05 MST"))
+	if p.Gone {
+		fmt.Fprintln(w, "\nThe site folder is MISSING or was replaced. Everything comes from the snapshot.\nUploads made after it are not on this server any more, unless somebody only moved the folder. Look for it, and in your backup.")
+	}
 	for _, g := range []struct{ do, title string }{{"restore", "Restore from the snapshot"}, {"set-aside", "Remove from the site (kept as evidence)"}, {"keep", "Keep"}} {
 		n := p.Count(g.do)
 		if n == 0 {

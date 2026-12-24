@@ -6,11 +6,14 @@ package rewind
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"path"
+	"syscall"
 
 	"github.com/fzihak/defyntra/internal/config"
+	"github.com/fzihak/defyntra/internal/fsx"
 	"github.com/fzihak/defyntra/internal/store"
 	"github.com/fzihak/defyntra/internal/tree"
 )
@@ -28,6 +31,7 @@ type Plan struct {
 	ID       string // changes whenever the plan would do something different
 	Snapshot *store.Snapshot
 	Actions  []Action
+	Gone     bool // the site folder is missing or is no longer a folder
 
 	live   tree.List
 	target tree.List
@@ -53,16 +57,26 @@ func Make(c *config.Config, snap *store.Snapshot) (*Plan, error) {
 }
 
 func compare(site string, contentDirs []string, snap *store.Snapshot, failXattrs bool) (*Plan, error) {
-	r, err := os.OpenRoot(site)
-	if err != nil {
+	var live tree.List
+	r, err := fsx.OpenRoot(site)
+	gone := errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+	if gone {
+		// The attacker removed the site or put something else in its place.
+		// Only then is there nothing to compare; a missing parent is an error.
+		d, perr := fsx.OpenDir(path.Dir(site))
+		if perr != nil {
+			return nil, perr
+		}
+		d.Close()
+	} else if err != nil {
 		return nil, err
+	} else {
+		defer r.Close()
+		if live, err = tree.Scan(r, tree.Options{FailXattrs: failXattrs}); err != nil {
+			return nil, err
+		}
 	}
-	defer r.Close()
-	live, err := tree.Scan(r, tree.Options{FailXattrs: failXattrs})
-	if err != nil {
-		return nil, err
-	}
-	p := &Plan{Snapshot: snap, live: live, kept: map[tree.Path]bool{}}
+	p := &Plan{Snapshot: snap, Gone: gone, live: live, kept: map[tree.Path]bool{}}
 	dirs := map[tree.Path]bool{}
 	for _, e := range snap.Files {
 		if e.Kind == tree.Other {
@@ -72,7 +86,7 @@ func compare(site string, contentDirs []string, snap *store.Snapshot, failXattrs
 		p.target = append(p.target, e)
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\n", snap.ID)
+	fmt.Fprintf(h, "%s %v\n", snap.ID, gone)
 	for _, ch := range tree.Diff(snap.Files, live) {
 		a := Action{Do: "restore", Path: ch.Path, Reason: ch.What + " since the snapshot", Change: ch}
 		if ch.What == "added" {

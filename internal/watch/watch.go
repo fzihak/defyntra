@@ -120,7 +120,7 @@ func (w *Watcher) Check() (*Incident, error) {
 	if snap.Site != w.c.Site {
 		return nil, errors.New("the newest snapshot is for another site; run: defyntra snapshot")
 	}
-	r, err := os.OpenRoot(w.c.Site)
+	r, err := fsx.OpenRoot(w.c.Site)
 	if err != nil {
 		return nil, err
 	}

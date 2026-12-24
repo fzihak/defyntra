@@ -83,12 +83,11 @@ func RandomID() string {
 }
 
 const (
-	atFDCWD        = -100
-	renameExchange = 2
+	renameNoReplace = 1
+	renameExchange  = 2
 )
 
-// Exchange atomically swaps two paths. At every instant both names exist.
-func Exchange(a, b string) error {
+func renameat2(da *os.File, a string, db *os.File, b string, flags uintptr) error {
 	pa, err := syscall.BytePtrFromString(a)
 	if err != nil {
 		return err
@@ -97,12 +96,77 @@ func Exchange(a, b string) error {
 	if err != nil {
 		return err
 	}
-	cwd := atFDCWD
-	_, _, errno := syscall.Syscall6(sysRenameat2, uintptr(cwd), uintptr(unsafe.Pointer(pa)), uintptr(cwd), uintptr(unsafe.Pointer(pb)), renameExchange, 0)
+	_, _, errno := syscall.Syscall6(sysRenameat2, da.Fd(), uintptr(unsafe.Pointer(pa)), db.Fd(), uintptr(unsafe.Pointer(pb)), flags, 0)
 	if errno != 0 {
-		return &os.LinkError{Op: "exchange", Old: a, New: b, Err: errno}
+		return &os.LinkError{Op: "rename", Old: filepath.Join(da.Name(), a), New: filepath.Join(db.Name(), b), Err: errno}
 	}
 	return nil
+}
+
+// Exchange atomically swaps two names in open directories. At every instant
+// both names exist.
+func Exchange(da *os.File, a string, db *os.File, b string) error {
+	return renameat2(da, a, db, b, renameExchange)
+}
+
+// Move renames a to b and fails if b exists.
+func Move(da *os.File, a string, db *os.File, b string) error {
+	return renameat2(da, a, db, b, renameNoReplace)
+}
+
+// OpenDir opens a directory without following a link anywhere in its path. A
+// user who controls a folder on the way cannot redirect it.
+func OpenDir(path string) (*os.File, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return nil, fmt.Errorf("%q must be a clean absolute path", path)
+	}
+	const flags = syscall.O_RDONLY | syscall.O_DIRECTORY | syscall.O_NOFOLLOW | syscall.O_CLOEXEC | syscall.O_NONBLOCK
+	fd, err := syscall.Open("/", flags, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: "/", Err: err}
+	}
+	for _, part := range strings.Split(path[1:], "/") {
+		if part == "" {
+			continue
+		}
+		next, err := syscall.Openat(fd, part, flags, 0)
+		syscall.Close(fd)
+		if err != nil {
+			return nil, &os.PathError{Op: "open", Path: path, Err: err}
+		}
+		fd = next
+	}
+	return os.NewFile(uintptr(fd), path), nil
+}
+
+// OpenRoot is os.OpenRoot with the guarantees of OpenDir.
+func OpenRoot(path string) (*os.Root, error) {
+	d, err := OpenDir(path)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	return os.OpenRoot(fmt.Sprintf("/proc/self/fd/%d", d.Fd()))
+}
+
+// DirID returns the identity of a directory with the guarantees of OpenDir.
+func DirID(path string) (ID, error) {
+	d, err := OpenDir(path)
+	if err != nil {
+		return ID{}, err
+	}
+	defer d.Close()
+	return FileID(d)
+}
+
+// FileID returns the identity of an open file.
+func FileID(f *os.File) (ID, error) {
+	fi, err := f.Stat()
+	if err != nil {
+		return ID{}, err
+	}
+	st := fi.Sys().(*syscall.Stat_t)
+	return ID{uint64(st.Dev), st.Ino}, nil
 }
 
 // ID identifies a file independently of its name.
@@ -118,26 +182,46 @@ func Stat(path string) (ID, fs.FileInfo, error) {
 	return ID{uint64(st.Dev), st.Ino}, fi, nil
 }
 
+func trusted(dir string) error {
+	_, fi, err := Stat(dir)
+	if err != nil {
+		return err
+	}
+	if st := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || st.Uid != 0 || fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s must be a real directory owned by root and writable only by root", dir)
+	}
+	return nil
+}
+
 // TrustedParents verifies that nobody but root can rename or replace path or
-// any directory above it. Without this, a hacked web user could redirect
-// Defyntra, which runs as root, to files outside the site.
+// any directory above it.
 func TrustedParents(path string) error {
-	if !filepath.IsAbs(path) {
-		return fmt.Errorf("%q must be an absolute path", path)
+	a, err := Anchor(path)
+	if err == nil && a != filepath.Dir(path) {
+		err = trusted(filepath.Join(a, strings.SplitN(path[len(strings.TrimSuffix(a, "/"))+1:], "/", 2)[0]))
 	}
-	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		_, fi, err := Stat(dir)
-		if err != nil {
-			return err
-		}
-		st := fi.Sys().(*syscall.Stat_t)
-		if !fi.IsDir() || st.Uid != 0 || fi.Mode().Perm()&0o022 != 0 {
-			return fmt.Errorf("%s must be a real directory owned by root and writable only by root", dir)
-		}
-		if dir == "/" {
-			return nil
-		}
+	return err
+}
+
+// Anchor returns the deepest directory above path that only root can change,
+// including everything above it. For /home/user/public_html that is /home.
+func Anchor(path string) (string, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" {
+		return "", fmt.Errorf("%q must be a clean absolute path", path)
 	}
+	if err := trusted("/"); err != nil {
+		return "", err
+	}
+	anchor := "/"
+	parts := strings.Split(path[1:], "/")
+	for _, p := range parts[:len(parts)-1] {
+		next := filepath.Join(anchor, p)
+		if trusted(next) != nil {
+			break
+		}
+		anchor = next
+	}
+	return anchor, nil
 }
 
 // MountsUnder lists mount points at or below path.

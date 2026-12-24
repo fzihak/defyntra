@@ -116,7 +116,7 @@ func (s *Store) Create(site, note string, approve func(tree.List) error) (*Snaps
 // CreateSince is Create after a deploy that began at since. Files that came and
 // went during a deploy are not suspicious.
 func (s *Store) CreateSince(site, note string, since time.Time, approve func(tree.List) error) (*Snapshot, error) {
-	r, err := os.OpenRoot(site)
+	r, err := fsx.OpenRoot(site)
 	if err != nil {
 		return nil, err
 	}
