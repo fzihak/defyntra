@@ -32,6 +32,7 @@ type Snapshot struct {
 	ID      string    `json:"id"`
 	Created time.Time `json:"created"`
 	Note    string    `json:"note"`
+	Since   time.Time `json:"since,omitzero"` // start of the deploy that led to it
 	Site    string    `json:"site"`
 	Files   tree.List `json:"files"`
 }
@@ -109,6 +110,12 @@ func (s *Store) Copy(w io.Writer, sha string) error {
 // Create stores the present state of site as a new snapshot. The optional
 // approve function sees exactly the files that will be saved and can refuse them.
 func (s *Store) Create(site, note string, approve func(tree.List) error) (*Snapshot, error) {
+	return s.CreateSince(site, note, time.Time{}, approve)
+}
+
+// CreateSince is Create after a deploy that began at since. Files that came and
+// went during a deploy are not suspicious.
+func (s *Store) CreateSince(site, note string, since time.Time, approve func(tree.List) error) (*Snapshot, error) {
 	r, err := os.OpenRoot(site)
 	if err != nil {
 		return nil, err
@@ -129,7 +136,7 @@ func (s *Store) Create(site, note string, approve func(tree.List) error) (*Snaps
 		}
 	}
 	now := time.Now().UTC()
-	snap := &Snapshot{ID: now.Format("20060102T150405.000000Z"), Created: now, Note: note, Site: site, Files: files}
+	snap := &Snapshot{ID: now.Format("20060102T150405.000000Z"), Created: now, Note: note, Since: since.UTC(), Site: site, Files: files}
 	body, err := json.Marshal(snap)
 	if err != nil {
 		return nil, err
@@ -187,6 +194,9 @@ func (s *Store) Load(id string) (*Snapshot, error) {
 	var snap Snapshot
 	return &snap, json.Unmarshal(body, &snap)
 }
+
+// Free returns the disk space left for the store.
+func (s *Store) Free() (int64, error) { return fsx.Free(s.dir) }
 
 // SaveFile keeps a copy of one site file as evidence.
 func (s *Store) SaveFile(r *os.Root, p tree.Path) (string, error) {

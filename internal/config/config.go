@@ -23,7 +23,8 @@ type Config struct {
 	ContentDirs     []string `json:"content_dirs"` // relative to site; new passive files here are normal
 	IntervalSeconds int      `json:"interval_seconds"`
 	WebUser         string   `json:"web_user"`
-	FreezeUnits     []string `json:"freeze_units"` // systemd units that run site code, such as php8.3-fpm.service
+	FreezeUnits     []string `json:"freeze_units"`               // systemd units that run site code, such as php8.3-fpm.service
+	AllowedPrograms []string `json:"allowed_programs,omitempty"` // names the site may start besides mail and image tools
 	Telegram        Telegram `json:"telegram"`
 	Backup          Backup   `json:"backup"`
 }
@@ -100,6 +101,11 @@ func (c *Config) Validate() error {
 	}
 	if (c.Telegram.TokenFile == "") != (c.Telegram.ChatID == "") {
 		return errors.New("telegram needs both token_file and chat_id")
+	}
+	for _, p := range c.AllowedPrograms {
+		if p == "" || strings.ContainsAny(p, "/ \t\n") {
+			return fmt.Errorf("allowed program %q must be a plain name", p)
+		}
 	}
 	for _, d := range c.Backup.Databases {
 		if !databaseName.MatchString(d) {

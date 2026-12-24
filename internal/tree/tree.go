@@ -176,6 +176,24 @@ func Scan(r *os.Root, o Options) (List, error) {
 	return out, nil
 }
 
+// Read describes a single path.
+func Read(r *os.Root, p string) (Entry, error) {
+	fi, err := r.Lstat(p)
+	if err != nil {
+		return Entry{}, err
+	}
+	e := fromInfo(p, fi)
+	switch e.Kind {
+	case File:
+		return readOnce(r, p, Options{})
+	case Link:
+		t, err := r.Readlink(p)
+		e.Target = Path(t)
+		return e, err
+	}
+	return e, nil
+}
+
 func fromInfo(p string, fi fs.FileInfo) Entry {
 	st := fi.Sys().(*syscall.Stat_t)
 	e := Entry{Path: Path(p), Kind: Other, Mode: st.Mode & 0o7777, UID: st.Uid, GID: st.Gid, MTime: fi.ModTime().UnixNano(),
