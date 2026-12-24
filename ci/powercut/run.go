@@ -329,8 +329,16 @@ func build(path string, disk []byte, used []bool, pending []entry, mode string, 
 			return 0, err
 		}
 		keep := mode == "all" || mode == "some" && r.Intn(2) == 0 || mode == "torn"
-		if mode == "torn" && k == len(pending)-1 { // a disk writes whole sectors, not whole requests
-			b = b[:512*r.Intn(int(e.count))]
+		if mode == "torn" && k == len(pending)-1 {
+			// A disk may stop between two blocks of a request. Blocks of 4 KB stay
+			// whole: ext4 and XFS rely on that for their own metadata, and cannot
+			// be mounted otherwise.
+			first := block - int(e.sector*512%block)
+			ends := []int{0}
+			for end := first; end < len(b); end += block {
+				ends = append(ends, end)
+			}
+			b = b[:ends[r.Intn(len(ends))]]
 			lost++
 		}
 		if !keep {
