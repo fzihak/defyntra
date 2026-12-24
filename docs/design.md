@@ -64,6 +64,8 @@ Losing power is harder than a killed process: writes that the disk has not confi
 - Snapshots, incidents and their evidence are complete.
 - The next rewind and undo work.
 
+Large writes may also stop halfway, but only between blocks of 4 KB. ext4 and XFS need that themselves: with half a metadata block, neither could be mounted.
+
 Some more machines are simply killed while they work. Removing the sync of the journal, of the copied files or of the snapshot makes the test fail.
 
 The first run found two bugs that killing processes had never shown. The journal compared device numbers, which can change with a reboot, so an unfinished rewind was reported as finished. And an incident could reach the disk before the copy of the web shell it named.
