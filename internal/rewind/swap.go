@@ -133,6 +133,10 @@ func build(c *config.Config, st *store.Store, p *Plan, s *Swap) error {
 		return err
 	}
 	s.Incoming = id
+	// The journal must not name a folder that a power cut can still remove.
+	if err := fsx.SyncDir(filepath.Dir(s.Other)); err != nil {
+		return err
+	}
 	if err := fsx.WriteJSON(journal(c, s.ID), s); err != nil {
 		return err
 	}
@@ -286,7 +290,7 @@ func setTop(path string, want fsx.ID, e tree.Entry) error {
 	}
 	defer r.Close()
 	e.Path = "."
-	return setMeta(r, &e)
+	return errors.Join(setMeta(r, &e), d.Sync())
 }
 
 func exchange(c *config.Config, s *Swap) error {
@@ -432,8 +436,8 @@ func cancel(c *config.Config, s *Swap) error {
 		ours, err = is(anchor, id, s.Incoming)
 	}
 	switch {
-	case errors.Is(err, fs.ErrNotExist) && s.Incoming == (fsx.ID{}):
-		err = nil // stopped before anything was created
+	case errors.Is(err, fs.ErrNotExist):
+		err = nil // stopped before anything was created, or after it was removed
 	case err != nil:
 		return err
 	case s.Incoming == (fsx.ID{}):
@@ -445,6 +449,9 @@ func cancel(c *config.Config, s *Swap) error {
 		err = os.RemoveAll(s.Other)
 	default:
 		err = setTop(s.Other, s.Incoming, closed(s.OtherTop))
+	}
+	if err == nil {
+		err = fsx.SyncDir(anchor)
 	}
 	if err != nil {
 		return err
@@ -461,7 +468,9 @@ func happened(s *Swap) (bool, error) {
 	}
 	id, _, err := fsx.Stat(s.Other)
 	if errors.Is(err, fs.ErrNotExist) {
-		return true, nil // moved into the place of a missing site
+		// Moved into the place of a missing site. OtherTop is recorded right
+		// before a swap, so without it the folder was already removed again.
+		return s.OtherTop.Path != "", nil
 	}
 	if err != nil {
 		return false, err
