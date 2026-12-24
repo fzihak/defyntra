@@ -55,6 +55,19 @@ ACLs and `user.*` attributes are saved and restored. A snapshot is refused if a 
 
 New files in content folders are kept only if they are passive: no PHP code inside, no active file type anywhere in the name, no execute permission, no link. Changed files are always restored, and the changed version stays in the old state.
 
+## Power cuts
+
+Losing power is harder than a killed process: writes that the disk has not confirmed can be missing, in any combination. `ci/powercut` runs snapshots, rewinds and undos in a virtual machine and logs every write and flush of its disk. It then rebuilds the disk as it could have looked at many moments, mounts it, and checks these promises:
+
+- The site is exactly in the old or the new state.
+- What a command reported as done is still done.
+- Snapshots, incidents and their evidence are complete.
+- The next rewind and undo work.
+
+Some more machines are simply killed while they work. Removing the sync of the journal, of the copied files or of the snapshot makes the test fail.
+
+The first run found two bugs that killing processes had never shown. The journal compared device numbers, which can change with a reboot, so an unfinished rewind was reported as finished. And an incident could reach the disk before the copy of the web shell it named.
+
 ## Freeze
 
 Evidence is recorded before anything is stopped. Each step runs even if another one fails, and failures are reported. Stopping the PHP unit also ends every process it started, because systemd tracks them in a control group.

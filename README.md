@@ -81,7 +81,9 @@ sudo defyntra release
 - CI also runs a site in `/home/alice/public_html` with PHP running as `alice`, and an attack that replaces the site folder with a link to `/etc`.
 - CI also lets an attacker with root try to delete and overwrite every backup file, destroys the site and database, and restores both from the backup.
 
-A real power cut has not been tested. See [docs/design.md](docs/design.md) for the reasoning, and [lab/](lab/) for the database experiments, including the failures.
+- CI cuts the power of a virtual machine during snapshots, rewinds and undos, about 1,100 times on ext4 and 1,100 times on XFS. Unfinished disk writes are lost, partly lost or torn. Afterwards the site must be exactly in the old or the new state, and nothing that was reported as done may be missing.
+
+Other file systems, such as Btrfs and ZFS, have not been tested with power cuts. No software can help if a disk claims to have saved data that it has not. See [docs/design.md](docs/design.md) for the reasoning, and [lab/](lab/) for the database experiments, including the failures.
 
 ## বাংলায়
 
