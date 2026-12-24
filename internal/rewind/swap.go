@@ -253,6 +253,16 @@ func fileMode(m uint32) fs.FileMode {
 	return out
 }
 
+// is reports whether id is the folder that a journal calls want. The number of
+// a device can change with every boot, so it is not compared with the journal.
+// Instead the folder must be on the same file system as trusted, the folder
+// that only root can change. Otherwise a user could mount something that
+// pretends to have the right inode.
+func is(trusted string, id, want fsx.ID) (bool, error) {
+	d, err := fsx.DirID(trusted)
+	return err == nil && id.Ino == want.Ino && id.Dev == d.Dev, err
+}
+
 // setTop opens or closes the top directory of a state. It does nothing unless
 // the directory is the expected one.
 func setTop(path string, want fsx.ID, e tree.Entry) error {
@@ -261,9 +271,13 @@ func setTop(path string, want fsx.ID, e tree.Entry) error {
 		return err
 	}
 	defer d.Close()
-	if id, err := fsx.FileID(d); err != nil {
+	id, err := fsx.FileID(d)
+	if err != nil {
 		return err
-	} else if id != want {
+	}
+	if ok, err := is(filepath.Dir(path), id, want); err != nil {
+		return err
+	} else if !ok {
 		return fmt.Errorf("%s is not the expected folder; it was left alone", path)
 	}
 	r, err := os.OpenRoot(fmt.Sprintf("/proc/self/fd/%d", d.Fd()))
@@ -290,6 +304,11 @@ func exchange(c *config.Config, s *Swap) error {
 	id, fi, err := fsx.Stat(here)
 	if err == nil {
 		st := fi.Sys().(*syscall.Stat_t)
+		if ok, err := is(filepath.Dir(s.Other), id, id); err != nil {
+			return err
+		} else if !ok {
+			return errors.New("the site folder is a file system or subvolume of its own, which cannot be swapped")
+		}
 		s.Outgoing = id
 		s.SiteTop = tree.Entry{Path: ".", Kind: tree.Other, Mode: st.Mode & 0o7777, UID: st.Uid, GID: st.Gid, MTime: fi.ModTime().UnixNano()}
 		if fi.IsDir() {
@@ -341,7 +360,12 @@ func finish(c *config.Config, s *Swap, before tree.List) error {
 	if s.SiteTop.Kind == tree.Dir {
 		// Whoever owns the parent can replace the site in the last moment. Then
 		// something else was stored, and it must not be opened as if it were the site.
-		if id, _, err := fsx.Stat(s.Other); err != nil || id != s.Outgoing {
+		id, _, err := fsx.Stat(s.Other)
+		ok := false
+		if err == nil {
+			ok, err = is(filepath.Dir(s.Other), id, s.Outgoing)
+		}
+		if err != nil || !ok {
 			problems = append(problems, fmt.Errorf("someone replaced the site folder during the swap. The clean site is in place, but %s does not hold the previous state. Stop all processes of the site owner and look for a moved copy", s.Other))
 		} else {
 			if before != nil {
@@ -352,7 +376,12 @@ func finish(c *config.Config, s *Swap, before tree.List) error {
 			problems = append(problems, lockAway(s))
 		}
 	}
-	if id, err := fsx.DirID(s.Site); err != nil || id != s.Incoming {
+	id, err := fsx.DirID(s.Site)
+	ok := false
+	if err == nil {
+		ok, err = is(filepath.Dir(s.Other), id, s.Incoming)
+	}
+	if err != nil || !ok {
 		problems = append(problems, errors.New("the site folder was replaced again right after the swap. Stop all processes of the site owner, then rewind again"))
 	}
 	if err := errors.Join(problems...); err != nil {
@@ -398,6 +427,10 @@ func cancel(c *config.Config, s *Swap) error {
 		return fmt.Errorf("unexpected path in journal: %s", s.Other)
 	}
 	id, _, err := fsx.Stat(s.Other)
+	ours := false
+	if err == nil {
+		ours, err = is(anchor, id, s.Incoming)
+	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && s.Incoming == (fsx.ID{}):
 		err = nil // stopped before anything was created
@@ -405,7 +438,7 @@ func cancel(c *config.Config, s *Swap) error {
 		return err
 	case s.Incoming == (fsx.ID{}):
 		err = os.Remove(s.Other) // created a moment ago, so it must be empty
-	case id != s.Incoming:
+	case !ours:
 		return errors.New("refusing to cancel a swap that already happened")
 	case s.Kind == "rewind":
 		// Only ever the copy that this rewind made itself.
@@ -430,7 +463,11 @@ func happened(s *Swap) (bool, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return true, nil // moved into the place of a missing site
 	}
-	return id != s.Incoming, err
+	if err != nil {
+		return false, err
+	}
+	ours, err := is(filepath.Dir(s.Other), id, s.Incoming)
+	return !ours, err
 }
 
 // Recover completes or cancels work that a crash interrupted. The caller holds the lock.
@@ -503,7 +540,9 @@ func Undo(c *config.Config) (*Swap, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the previous state is gone: %w", err)
 	}
-	if id != last.Outgoing {
+	if ok, err := is(filepath.Dir(last.Other), id, last.Outgoing); err != nil {
+		return nil, err
+	} else if !ok {
 		return nil, fmt.Errorf("%s is not the previous state", last.Other)
 	}
 	now := time.Now().UTC()

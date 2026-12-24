@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,5 +178,45 @@ func TestOpenDir(t *testing.T) {
 		if err == nil {
 			f.Close()
 		}
+	}
+}
+
+// After a reboot the same disk can have another device number.
+func TestRecoverAfterDeviceNumberChanged(t *testing.T) {
+	for _, at := range []string{"stage", "half", "ready", "exchanged"} {
+		t.Run(at, func(t *testing.T) {
+			c, st := newSite(t)
+			inHome(t, c)
+			hack(t, c)
+			hacked := scan(t, c.Site)
+			renumber := func() {
+				all, err := List(c)
+				must(t, err)
+				for _, s := range all {
+					s.Incoming.Dev += 7
+					if s.Outgoing != (fsx.ID{}) {
+						s.Outgoing.Dev += 7
+					}
+					must(t, fsx.WriteJSON(journal(c, s.ID), s))
+				}
+			}
+			killAt(t, c, at, false, 0)
+			renumber()
+			did, err := Recover(c)
+			must(t, err)
+			if at != "exchanged" {
+				if d := tree.Diff(hacked, scan(t, c.Site)); len(d) != 0 || !strings.Contains(strings.Join(did, " "), "cancelled") {
+					t.Fatalf("%v, but nothing was swapped: %v", did, d)
+				}
+				return
+			}
+			checkHealed(t, c, st, map[string]string{"uploads/2026/new.jpg": "customer photo"})
+			renumber()
+			s, err := Undo(c)
+			must(t, err)
+			if d := tree.Diff(hacked, scan(t, c.Site)); len(d) != 0 || s.Warning != "" {
+				t.Fatalf("undo differs: %v %s", d, s.Warning)
+			}
+		})
 	}
 }
