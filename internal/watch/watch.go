@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -155,6 +156,9 @@ func (w *Watcher) Check() (*Incident, error) {
 		inc = &Incident{Time: time.Now().UTC(), Snapshot: snap.ID, Findings: fresh}
 		if r != nil {
 			w.collect(r, inc)
+		}
+		if slices.ContainsFunc(inc.Findings, func(f Finding) bool { return f.Evidence != "" }) {
+			syscall.Sync() // the copies must reach the disk before the incident that names them
 		}
 		if err := add(w.c, inc); err != nil {
 			return nil, err
