@@ -5,10 +5,12 @@ package watch
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/fzihak/defyntra/internal/config"
@@ -121,18 +123,24 @@ func (w *Watcher) Check() (*Incident, error) {
 		return nil, errors.New("the newest snapshot is for another site; run: defyntra snapshot")
 	}
 	r, err := fsx.OpenRoot(w.c.Site)
-	if err != nil {
+	var live tree.List
+	var findings []Finding
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		// One finding says more than every file listed as deleted.
+		findings = []Finding{{Level: "high", Why: "the site folder is missing or was replaced", Change: tree.Change{Path: ".", What: "deleted"}}}
+	} else if err != nil {
 		return nil, err
-	}
-	defer r.Close()
-	live, err := tree.Scan(r, tree.Options{Previous: w.cache})
-	if err != nil {
-		return nil, err
+	} else {
+		defer r.Close()
+		if live, err = tree.Scan(r, tree.Options{Previous: w.cache}); err != nil {
+			return nil, err
+		}
+		findings = Judge(tree.Diff(snap.Files, live), w.c.ContentDirs)
 	}
 	w.cache = live.Map()
 	now := map[string]bool{}
 	var fresh []Finding
-	for _, f := range Judge(tree.Diff(snap.Files, live), w.c.ContentDirs) {
+	for _, f := range findings {
 		k := key(f.Change)
 		now[k] = true
 		if !w.seen[k] {
@@ -145,7 +153,9 @@ func (w *Watcher) Check() (*Incident, error) {
 	if len(fresh) > 0 {
 		highFirst(fresh)
 		inc = &Incident{Time: time.Now().UTC(), Snapshot: snap.ID, Findings: fresh}
-		w.collect(r, inc)
+		if r != nil {
+			w.collect(r, inc)
+		}
 		if err := add(w.c, inc); err != nil {
 			return nil, err
 		}

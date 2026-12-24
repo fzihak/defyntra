@@ -47,8 +47,9 @@ cat > /tmp/evil.php <<'PHP'
 PHP
 chmod 644 /tmp/evil.php; runuser -u alice -- cp /tmp/evil.php $S/uploads/evil.php
 [ "$(web uploads/evil.php)" = moved ] || fail "the attack does not work"
-for _ in $(seq 20); do journalctl -u defyntra --no-pager | grep -q "check failed" && break; sleep 1; done
-journalctl -u defyntra --no-pager | grep "check failed" | tail -1 | grep . || fail "nobody noticed"
+gone() { for n in $(defyntra incidents | cut -d' ' -f1); do defyntra incidents "$n"; done | grep "the site folder is missing or was replaced"; }
+for _ in $(seq 20); do gone >/dev/null && break; sleep 1; done
+gone || fail "no incident about the missing site folder"
 defyntra status
 defyntra freeze || fail "freeze does not work without the site folder"
 defyntra rewind | tee /tmp/plan; grep -q "MISSING or was replaced" /tmp/plan || fail "the plan hides what happened"

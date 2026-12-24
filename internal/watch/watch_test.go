@@ -86,4 +86,18 @@ func TestCheck(t *testing.T) {
 	}
 	os.Chmod(c.Site+"/uploads/photo.jpg", 0o755)
 	check(1)
+
+	// The owner of the parent folder can remove the site or put a link in its place.
+	if err := os.Rename(c.Site, c.Site+"-hidden"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(c.Site + "-hidden")
+	if i = check(1); i.Findings[0].Level != "high" || !strings.Contains(i.Text(9), "missing or was replaced") {
+		t.Fatalf("bad incident %+v", i)
+	}
+	os.Symlink("/etc", c.Site)
+	check(0) // the same problem, already reported
+	os.Remove(c.Site)
+	os.Rename(c.Site+"-hidden", c.Site)
+	check(4) // everything that is still wrong is reported again
 }
