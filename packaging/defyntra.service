@@ -17,8 +17,9 @@ ProtectHome=read-only
 PrivateTmp=yes
 PrivateDevices=yes
 NoNewPrivileges=yes
-CapabilityBoundingSet=CAP_DAC_READ_SEARCH
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# CAP_NET_ADMIN is only for the process events of the kernel (netlink).
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_NET_ADMIN
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 RestrictNamespaces=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
