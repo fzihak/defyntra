@@ -3,6 +3,7 @@
 Read this before you trust it with anything.
 
 - **Rewind does not touch the database.** If the attacker changed prices or added an admin user, that stays. A backup holds the whole database as it was at one moment; keeping only the good changes since then is [research](../lab/), not a feature.
+- **It does not watch the whole server yet.** It protects the files of one PHP site and the programs that site starts. A new SSH key, user, `sudo` rule, cron job, service or open port is not noticed.
 - **It does not close the hole.** Update the site and change passwords before you release it.
 - **It cannot help once an attacker is root.** They can disable Defyntra and delete its snapshots. Restore a backup on a new server.
 - Snapshots are on the same server. Without the separate backup, losing the server loses everything.

@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/images/hero.svg" width="100%" alt="Defyntra. Your site got hacked. Rewind it. A letter D made of dots, one for each file. Purple dots spread and some dots vanish, then a line sweeps back and every dot returns. The white dots, uploaded by customers, stay.">
+  <img src="docs/images/hero.svg" width="100%" alt="Defyntra. Get hacked. Your server heals. A letter D made of dots, one for each file. Purple dots spread and some dots vanish, then a line sweeps back and every dot returns. The white dots, uploaded by customers, stay.">
 </p>
 
 <p align="center">
-  <b>Free and open source, for Linux servers that run WordPress, Laravel or plain PHP.</b><br>
-  <a href="#try-it">Try it</a> &nbsp;&nbsp; <a href="#how-a-rewind-works">How it works</a> &nbsp;&nbsp; <a href="#commands">Commands</a> &nbsp;&nbsp; <a href="#what-it-cannot-do">Limits</a> &nbsp;&nbsp; <a href="#questions">Questions</a> &nbsp;&nbsp; <a href="#how-we-try-to-break-it">Tests</a>
+  <b>Self-healing security for Linux servers. Free and open source, for people who run their own VPS.</b><br>
+  <a href="#try-it">Try it</a> &nbsp;&nbsp; <a href="#how-a-server-heals">How it works</a> &nbsp;&nbsp; <a href="#commands">Commands</a> &nbsp;&nbsp; <a href="#what-it-cannot-do">Limits</a> &nbsp;&nbsp; <a href="#questions">Questions</a> &nbsp;&nbsp; <a href="#how-we-try-to-break-it">Tests</a>
 </p>
 
 <p align="center">
@@ -14,21 +14,45 @@
 > [!WARNING]
 > **Experimental.** Never used on a production site, and not reviewed by anyone outside the project. Try it on a test server, and keep your own backup on another machine.
 
-Someone broke into your website. The home page is defaced, there is a web shell in your uploads folder, and you do not know what else was changed. Defyntra tells you, and gives you one command to stop the attacker's code and one to put the site back as it was, without throwing away what your customers uploaded in the meantime.
+You run your own server, and there is no security team to call. One morning something on it is not yours: a changed page, a script you never uploaded, a program that calls out to a strange address. You do not know what else was touched.
+
+Defyntra watches your Linux server, freezes an attack, keeps the evidence, and brings back what was clean. Firewalls and scanners try to keep attackers out. Defyntra is for the day one gets in.
+
+## How a server heals
+
+<img src="docs/images/steps.svg" width="100%" alt="Watch spots changed files and strange programs and tells you at once. Freeze stops the attacker's code and cuts its connections. Black Box saves the evidence before anything is repaired. Rewind brings the clean files back in one step, and can be undone.">
+
+| Part | What it does | |
+|---|---|---|
+| **Watch** | Notices changed files and programs that should not run | Works today |
+| **Freeze** | Stops the attacker's code and its outgoing connections | Works today |
+| **Black Box** | Saves the evidence before anything is repaired | Works today |
+| **Rewind** | Brings the clean state back, and can be undone | Files today, database planned |
+| **Safe Face** | Shows visitors a read-only copy during the repair | Planned |
+| **Prove-it Heal** | Repeats the same attack on a copy, to show that this way in is closed | Planned |
+| **Badge** | Proof that your recovery was tested | Planned |
+
+Nothing is frozen or rewound behind your back. Defyntra watches and reports. You decide.
+
+## What it protects today
+
+This is the first version, and it does not cover the whole server yet.
+
+| On your server | |
+|---|---|
+| The files of one PHP site, and the programs it starts | Protected |
+| That site and its MySQL or MariaDB database, copied to a second machine | [Backup](docs/backup.md) and restore on a new server |
+| SSH keys, users, `sudo` rules, cron jobs, services and open ports | Next |
+| Several sites on one server | Planned |
+| Apps in Node.js or Python | Planned |
 
 ## Why not just restore a backup?
 
 <img src="docs/images/compare.svg" width="100%" alt="A hacked site with changed files, missing files and five new uploads. After restoring last night\'s backup it is clean, but the uploads are lost. After a rewind with Defyntra it is clean and the uploads are kept.">
 
-## Four steps
-
-<img src="docs/images/steps.svg" width="100%" alt="Watch spots changed files and web shells and tells you at once. Freeze stops PHP and records what the attacker was running. Rewind swaps clean files in, all in one step, after you say yes. Undo: the hacked copy is locked away, and you can go back to it.">
-
-Nothing is frozen or rewound behind your back. Defyntra watches and reports. You decide.
-
 ## A real run
 
-A fresh WordPress site with 4,128 files, attacked and rewound [on a test machine](ci/demo.sh). It was noticed one second after the attack. The other times are how long each command took.
+A test server with a fresh WordPress as the site, 4,128 files, attacked and rewound [by a script](ci/demo.sh). It was noticed one second after the attack. The other times are how long each command took.
 
 <img src="docs/images/run.svg" width="100%" alt="The web shell was noticed after 1 second. The freeze took 0.1 seconds, the plan 0.8 seconds, and the rewind 3.3 seconds. You run the last three commands.">
 
@@ -80,9 +104,9 @@ There is no moment without a site. If the server loses power halfway, you have e
 
 You need:
 
+- A VPS or your own server with root access. Shared hosting does not work
 - Linux on x86-64 or ARM64, with systemd and nftables. CI runs on Ubuntu 24.04
-- PHP running as a systemd service, such as `php8.3-fpm`
-- Root access, so a VPS or your own server. Shared hosting does not work
+- A site in PHP, running as a systemd service such as `php8.3-fpm`. The framework does not matter
 - Free disk space for a second copy of the site and its snapshots
 - No SELinux, which is not supported yet
 
@@ -176,6 +200,7 @@ It uses [restic](https://restic.net) and can include your MySQL or MariaDB datab
 ## What it cannot do
 
 - **Repair the database.** An admin user or a price that the attacker changed stays changed.
+- **Watch the whole server.** A new SSH key, user or cron job is not noticed yet.
 - **Close the hole.** Update the site and change passwords before you release it.
 - **Stop an attacker who is already root.** Then you need the separate backup and a new server.
 - **See everything.** An attack that stays inside PHP, without writing a file or starting a program, is missed.
@@ -206,7 +231,7 @@ It is written in Go with no dependencies outside the standard library. It sends 
 <summary><b>Is this an antivirus or a firewall?</b></summary>
 <br>
 
-No. It does not block attacks and has no list of known malware. It knows how your site looked when it was clean, notices what changed, and brings that state back. Keep your firewall and your updates.
+No. It does not block attacks and has no list of known malware. It knows how things looked when they were clean, notices what changed, and brings that state back. Keep your firewall and your updates.
 
 </details>
 
@@ -227,10 +252,10 @@ A rewind changes only files. Orders in the database stay, and so does anything t
 </details>
 
 <details>
-<summary><b>What happens when I update WordPress?</b></summary>
+<summary><b>What happens when I update my site?</b></summary>
 <br>
 
-An update from the dashboard changes code, so it is reported like an attack. Check the list and take a new snapshot. With `defyntra deploy -- COMMAND` the snapshot is taken for you.
+Run the update with `defyntra deploy -- COMMAND`, and a new snapshot is taken for you. An update made another way, such as from the WordPress dashboard, changes code and is reported like an attack. Check the list and take a new snapshot.
 
 </details>
 
@@ -238,7 +263,7 @@ An update from the dashboard changes code, so it is reported like an attack. Che
 <summary><b>Can it protect several sites on one server?</b></summary>
 <br>
 
-Not yet. One installation protects one site. A freeze also stops PHP for other sites that use the same service.
+Not yet, but it is planned. One installation protects one site. A freeze also stops PHP for other sites that use the same service.
 
 </details>
 
@@ -246,21 +271,24 @@ Not yet. One installation protects one site. A freeze also stops PHP for other s
 <summary><b>Does it work with Node.js, Python or Ruby?</b></summary>
 <br>
 
-It is made for PHP and tested only with PHP.
+Not yet. Today it is made for PHP and tested only with PHP. Node.js and Python are planned.
 
 </details>
 
 ## What comes next
 
+- **Server Watch:** notice new SSH keys, users, `sudo` rules, cron jobs, services and open ports
+- Several sites on one server, then apps that are not PHP
+- Safe Face, Prove-it Heal and Badge
 - The same tests on two real servers, and with network failures
 - An alert from outside when the whole server goes down
-- Research: a rewind for the database that keeps the good orders. In the [lab](lab/README.md), 98 to 100 of 100 orders came back from a hacked WooCommerce shop. The others were set aside for a person to check, and none were lost
+- Research: a rewind for the database that keeps the good orders. In the [lab](lab/README.md), 98 to 100 of 100 orders came back from a hacked test shop. The others were set aside for a person to check, and none were lost
 
 ## Free, and how we plan to pay for it
 
 Defyntra will always be open source. Everything it does today stays free, and protection and rewind will never move behind a paywall.
 
-Later we plan to offer paid services around it, such as a hosted dashboard and managed backups. You will never need them to protect or recover your site.
+Later we plan to offer paid services around it, such as a hosted dashboard and managed backups. You will never need them to protect or recover your server.
 
 ## Help
 
@@ -268,6 +296,6 @@ The most useful thing you can do is try it on a test server and [tell us how it 
 
 Code, tests and better explanations are welcome too. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to start.
 
-A star helps the next person with a hacked site find this.
+A star helps the next person with a hacked server find this.
 
 <sub>Licensed under <a href="LICENSE">AGPL-3.0</a>.</sub>
