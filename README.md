@@ -86,13 +86,20 @@ You need:
 - Free disk space for a second copy of the site and its snapshots
 - No SELinux, which is not supported yet
 
-Build it on a test server with Go 1.25 or newer:
+Download it on a test server. On ARM64, change `amd64` to `arm64` in the first line:
 
 ```sh
-git clone https://github.com/fzihak/defyntra && cd defyntra
-CGO_ENABLED=0 go build -trimpath -o defyntra ./cmd/defyntra
+F=defyntra-v0.1.0-linux-amd64
+U=https://github.com/fzihak/defyntra/releases/download/v0.1.0
+curl -fLO "$U/$F.tar.gz" -fLO "$U/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS   # must say OK
+tar -xzf "$F.tar.gz" && cd "$F"
 sudo packaging/install.sh ./defyntra
+```
 
+Set it up:
+
+```sh
 sudo defyntra init --site /var/www/your-site
 sudo defyntra snapshot                  # only when you are sure the site is clean
 sudo systemctl enable --now defyntra    # start watching
@@ -107,6 +114,26 @@ sudo defyntra rewind                    # shows the plan, changes nothing
 sudo defyntra rewind --apply PLAN
 sudo defyntra release                   # after you closed the hole
 ```
+
+<details>
+<summary><b>Check who built the download, or build it yourself</b></summary>
+<br>
+
+GitHub builds the files from the public code and signs a record of it. Check it with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify defyntra-v0.1.0-linux-amd64.tar.gz --repo fzihak/defyntra
+```
+
+To build it yourself, you need Go 1.25 or newer:
+
+```sh
+git clone https://github.com/fzihak/defyntra && cd defyntra
+CGO_ENABLED=0 go build -trimpath -o defyntra ./cmd/defyntra
+sudo packaging/install.sh ./defyntra
+```
+
+</details>
 
 <details>
 <summary><b>Your own updates, Telegram alerts and other settings</b></summary>
