@@ -38,7 +38,7 @@ func newSite(t testing.TB) (*config.Config, *store.Store) {
 	t.Cleanup(func() { os.RemoveAll(base) })
 	os.Chmod(base, 0o755)
 	c := &config.Config{Site: base + "/www/site", StateDir: base + "/state", ContentDirs: []string{"uploads"}, IntervalSeconds: 30}
-	for p, s := range map[string]string{"index.php": "<?php echo 'shop';", "lib/a.php": "<?php // a", "lib/b.php": "<?php // b", "uploads/old.jpg": "old photo", "empty": "", "!first.txt": "sorts before the top", "নাম.txt": "bangla", "bad\xff\n.txt": "bytes"} {
+	for p, s := range map[string]string{"index.php": "<?php echo 'shop';", "lib/a.php": "<?php // a", "lib/b.php": "<?php // b", "uploads/old.jpg": "old photo", "empty": "", "!first.txt": "sorts before the top", "名前.txt": "not ASCII", "bad\xff\n.txt": "bytes"} {
 		write(t, c, p, s)
 	}
 	must(t, os.Symlink("lib/a.php", c.Site+"/link"))
@@ -426,7 +426,7 @@ func TestManyAttacks(t *testing.T) {
 	if seed%2 == 0 {
 		inHome(t, c)
 	}
-	original := []string{"index.php", "lib/a.php", "lib/b.php", "uploads/old.jpg", "empty", "নাম.txt", "bad\xff\n.txt", "link", "lib", "uploads"}
+	original := []string{"index.php", "lib/a.php", "lib/b.php", "uploads/old.jpg", "empty", "名前.txt", "bad\xff\n.txt", "link", "lib", "uploads"}
 	uploads := map[string]string{}
 	kills := map[string]int{}
 	for i := 0; i < rounds; i++ {

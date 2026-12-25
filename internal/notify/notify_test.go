@@ -27,7 +27,7 @@ func TestSend(t *testing.T) {
 	old := api
 	defer func() { api = old }()
 	api = srv.URL
-	if err := Send(context.Background(), cfg, strings.Repeat("অ", 5000)); err != nil {
+	if err := Send(context.Background(), cfg, strings.Repeat("あ", 5000)); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(got, "/bot"+token+"/sendMessage") || !strings.Contains(got, "shortened") || !strings.Contains(got, `"42"`) {

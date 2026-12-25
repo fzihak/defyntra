@@ -36,7 +36,7 @@ systemctl start mysql
 printf '[client]\nuser=root\npassword=root\n' > /root/.my.cnf; chmod 600 /root/.my.cnf
 export HOME=/root
 mysql -e "CREATE DATABASE shop; CREATE TABLE shop.orders (id INT PRIMARY KEY AUTO_INCREMENT, address VARCHAR(99), raw BLOB) DEFAULT CHARSET utf8mb4; CREATE TRIGGER shop.t BEFORE INSERT ON shop.orders FOR EACH ROW SET NEW.address=TRIM(NEW.address)"
-for i in $(seq 100); do echo "INSERT INTO orders (address, raw) VALUES (' ঢাকা $i ', x'00FF$(printf %04x "$i")');"; done | mysql --default-character-set=utf8mb4 shop
+for i in $(seq 100); do echo "INSERT INTO orders (address, raw) VALUES (' 東京 $i ', x'00FF$(printf %04x "$i")');"; done | mysql --default-character-set=utf8mb4 shop
 ORDERS=$(mysql -N -e "CHECKSUM TABLE shop.orders" | cut -f2)
 mkdir -p /var/www; chmod 755 /var/www; S=/var/www/shop; mkdir -p $S/uploads
 echo '<?php echo "shop is open";' > $S/index.php
