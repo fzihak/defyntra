@@ -1,5 +1,5 @@
 name: Release
-# A version tag makes a draft that a person must publish. A manual run only builds.
+# A version tag makes a draft that a person must publish. A manual run only builds and tries the files.
 on:
   push: { tags: ["v*"] }
   workflow_dispatch:
@@ -9,10 +9,6 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -33,9 +29,45 @@ jobs:
           cd dist && sha256sum ./*.tar.gz | tee SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: dist, path: dist, retention-days: 7 }
-      - if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+  # The packed files themselves go through a full incident before anyone can get them.
+  try:
+    name: Install and use the packed files (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-24.04 }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: dist, path: dist }
+      - name: Full incident
+        env: { ARCH: "${{ matrix.arch }}" }
+        run: |
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+          mkdir unpacked
+          tar -xzf dist/defyntra-*-linux-"$ARCH".tar.gz -C unpacked --strip-components=1
+          cd unpacked
+          test "$(./defyntra version)" = "$GITHUB_REF_NAME"
+          sudo CI=true ../ci/e2e.sh ./defyntra
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: try
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: dist, path: dist }
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with: { subject-path: "dist/*.tar.gz" }
-      - if: startsWith(github.ref, 'refs/tags/v')
-        env: { GH_TOKEN: "${{ github.token }}" }
+      - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
         run: gh release create "$GITHUB_REF_NAME" dist/* --draft --prerelease --verify-tag --generate-notes
