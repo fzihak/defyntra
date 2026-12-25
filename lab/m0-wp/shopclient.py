@@ -10,6 +10,6 @@ S = '/?rest_route=/wc/store/v1'
 def checkout(ip, product, qty, address, email):
     _, h = req(ip, 'GET', S + '/cart'); tok = {'Cart-Token': h['Cart-Token'], 'Nonce': h.get('Nonce') or ''}
     req(ip, 'POST', S + '/cart/add-item', {'id': product, 'quantity': qty}, tok)
-    a = dict(first_name='ক্রেতা', last_name="O'Test", address_1=address, city='Dhaka', state='BD-13', postcode='1216', country='BD', phone='01700000000')
+    a = dict(first_name='顧客', last_name="O'Test", address_1=address, city='Dhaka', state='BD-13', postcode='1216', country='BD', phone='01700000000')
     b, _ = req(ip, 'POST', S + '/checkout', {'billing_address': {**a, 'email': email}, 'payment_method': 'cod'}, tok)
     return json.loads(b)

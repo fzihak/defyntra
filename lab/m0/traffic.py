@@ -10,7 +10,7 @@ def req(ip, path, data=None, raw=None, ctype='application/x-www-form-urlencoded'
 def upload(ip, name, content):
     b = 'XBOUND'; raw = (f'--{b}\r\nContent-Disposition: form-data; name="f"; filename="{name}"\r\n\r\n').encode() + content + f'\r\n--{b}--\r\n'.encode()
     return req(ip, '/upload', raw=raw, ctype=f'multipart/form-data; boundary={b}')
-ADDR = ["মিরপুর ১০, ঢাকা", "O'Brien \"Road\" 5", "line1\nline2 # ### SET", "/*rid=deadbeef*/ Lane; DROP", "Banani 11"]
+ADDR = ["東京都 10", "O'Brien \"Road\" 5", "line1\nline2 # ### SET", "/*rid=deadbeef*/ Lane; DROP", "Banani 11"]
 orders, signups = {}, []
 def order(i):
     ip = ATT if i % 20 == 19 else f'127.0.1.{i+1}'   # 5 real customers share the attacker's IP

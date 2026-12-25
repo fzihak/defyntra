@@ -3,7 +3,7 @@
 python3 - <<'P'
 import time, shopclient as s
 for i in range(3):
-    t=time.time(); r=s.checkout('127.0.1.1',10+i,2,'মিরপুর "10"\nline2',f'u{i}@example.test'); print('order',r['order_id'],r['status'],round(time.time()-t,2),'s')
+    t=time.time(); r=s.checkout('127.0.1.1',10+i,2,'東京 "10"\nline2',f'u{i}@example.test'); print('order',r['order_id'],r['status'],round(time.time()-t,2),'s')
 P
 sleep 1; mysqlbinlog --no-defaults -vv --base64-output=DECODE-ROWS $W/live/data/bl.0* > $W/b.txt
 python3 - $W <<'P'

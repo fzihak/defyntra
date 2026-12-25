@@ -1,25 +1,26 @@
-# M0 পরীক্ষা: Smart Rewind সম্ভব কিনা
+# M0 experiment: is a smart rewind possible?
 
-`shop/` ইচ্ছা করে দুর্বল, `attack/shell.php` নিরীহ simulation। **কোনো আসল server-এ বসাবে না।**
+`shop/` is weak on purpose, and `attack/shell.php` is a harmless simulation. **Never put them on a real server.**
 
-চালানো হয় `defyntra-lab` WSL-এর ভেতরে, network ছাড়া: `unshare -n bash /opt/lab/m0.sh <seed> [race]`
+It runs inside the `defyntra-lab` WSL machine, without network: `unshare -n bash /opt/lab/m0.sh <seed> [race]`
 
-## ফল (২২ ডিসেম্বর ২০২৬; MySQL 8.0, PHP 8.3, nginx)
+## Results (22 December 2026; MySQL 8.0, PHP 8.3, nginx)
 
-| পরীক্ষা | Run | বৈধ order | Hacker-এর পরিবর্তন |
+| Experiment | Runs | Legitimate orders | Changes by the attacker |
 |---|---|---|---|
-| সাধারণ hack + নকল request ID | seed 1, 2, 4, 6 | 100/100 ঠিকঠাক | 9টার 9টা বাদ |
-| চলমান order-এর ID চুরি (race) | seed 3, 5, 7 | 99 ঠিকঠাক, 1টা মানুষের বাছাইয়ে | 9টা বাদ, 1টা মানুষের বাছাইয়ে |
+| Ordinary hack with forged request IDs | seeds 1, 2, 4, 6 | 100 of 100 correct | 9 of 9 dropped |
+| Attacker steals the ID of a live order (race) | seeds 3, 5, 7 | 99 correct, 1 for human review | 9 dropped, 1 for human review |
 
-- Control: hacked site আর শুধু পুরনো backup, দুটোই যাচাইকারীতে FAIL (seed 4–7)। Seed 1-এ control ছিল না, আর 2–3-এ backup control-এ bug ছিল।
-- প্রতিটা run-এ আসল database অপরিবর্তিত ছিল।
-- Binlog-এ request ID: MySQL 8.0 ও MariaDB 10.11 দুটোতেই থাকে।
+- Controls: the hacked site and the old backup alone both FAIL the verifier (seeds 4 to 7). Seed 1 had no control, and the backup control of seeds 2 and 3 had a bug.
+- The original database was unchanged in every run.
+- The request ID survives in the binlog of both MySQL 8.0 and MariaDB 10.11.
 
-## যা প্রমাণ হয়নি
-- Laravel/WordPress: এটা plain PHP দোকান, SQL নিজেরাই লেখা।
-- MariaDB-তে পুরো Rewind: শুধু comment পরীক্ষা হয়েছে। Script MySQL 8-এর commit time-এর উপর নির্ভর করে।
-- বড় database, `RAND()`/`UUID()` থাকা SQL, trigger, ALTER TABLE, একাধিক binlog file।
-- Hacker `index.php` বদলে দিলে তারপরের সব request তার code দিয়ে চলে। তখন ID দিয়ে বৈধতা বোঝা যাবে না, পরের সব কিছু মানুষের বাছাইয়ে যেতে হবে।
-- Hacker সাধারণ customer সেজে order দিলে সেটা আলাদা করা যাবে না।
-- Hacker-কে চেনা হয়েছে `/uploads/*.php` নিয়মে, সাধারণ detection না।
-- দাম বদলের সময়কার order-এ সতর্কতা দরকারের চেয়ে বেশি আসে (যেমন 7টা ভুল দামের জায়গায় 21টা)।
+## Not proven
+
+- Laravel and WordPress: this is a plain PHP shop with its own SQL.
+- A full rewind on MariaDB: only the comment was tested. The script depends on the commit time of MySQL 8.
+- Large databases, SQL with `RAND()` or `UUID()`, triggers, ALTER TABLE, more than one binlog file.
+- If the attacker changes `index.php`, every later request runs their code. The ID then proves nothing, and everything after it needs human review.
+- An attacker who orders like a normal customer cannot be told apart.
+- The attacker was recognised by the rule `/uploads/*.php`, not by general detection.
+- Too many warnings for orders placed while prices were changed (for example 21 where 7 had a wrong price).

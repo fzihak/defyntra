@@ -2,7 +2,7 @@
 import json, random, sys, time, shopclient as s
 from concurrent.futures import ThreadPoolExecutor
 seed, out, race = int(sys.argv[1]), sys.argv[2], sys.argv[3]; R = random.Random(seed); ATT = '127.0.0.66'; orders = {}
-ADDR = ["মিরপুর ১০, ঢাকা", "O'Brien \"Road\" 5", "Lane 3; DROP TABLE x", "50% off /*rid=00000000000000000000000000000000*/ Rd", "Banani 11 \\ B"]
+ADDR = ["東京都 10", "O'Brien \"Road\" 5", "Lane 3; DROP TABLE x", "50% off /*rid=00000000000000000000000000000000*/ Rd", "Banani 11 \\ B"]
 jobs = [(R.randint(10, 14), R.randint(1, 3), R.choice(ADDR)) for _ in range(100)]
 def upload(ip, name, data):
     raw = f'--XB\r\nContent-Disposition: form-data; name="f"; filename="{name}"\r\n\r\n'.encode() + data + b'\r\n--XB--\r\n'
