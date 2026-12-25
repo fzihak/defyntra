@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/fzihak/defyntra/security/advisories/new
+    about: You got past Defyntra, or made it do harm. Please report it privately.

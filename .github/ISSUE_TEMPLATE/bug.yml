@@ -1,0 +1,33 @@
+name: Something went wrong
+description: An error, a wrong result, or a change that was not noticed
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Remove passwords, tokens, customer data and your real domain.
+        If an attacker could use the problem, [report it privately](https://github.com/fzihak/defyntra/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it ourselves?
+      description: The commands you ran, in order.
+    validations: { required: true }
+  - type: textarea
+    id: output
+    attributes:
+      label: What did Defyntra print?
+      description: Also useful are `sudo defyntra status` and `journalctl -u defyntra -n 50`.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      description: The commit you built (`git rev-parse --short HEAD`), Linux distribution, file system, and kind of server.
+      placeholder: "commit e7485bf, Ubuntu 24.04, ext4, KVM virtual server"
+    validations: { required: true }

@@ -1,0 +1,20 @@
+name: An idea
+description: Something Defyntra should do, or do differently
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Which problem would it solve?
+      description: Describe the situation, not only the solution. A real story is best.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What do you have in mind?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to work on it?
+      options:
+        - label: Yes, once we agree on how

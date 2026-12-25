@@ -1,0 +1,21 @@
+name: I tried it
+description: Tell us how it went on your test server, good or bad
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Please leave out passwords, customer data and your real domain.
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: "Debian 13, ext4, WordPress with 30 plugins, 12,000 files"
+    validations: { required: true }
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you try, and what happened?
+    validations: { required: true }
+  - type: textarea
+    id: unclear
+    attributes:
+      label: What was confusing or missing?

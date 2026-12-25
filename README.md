@@ -231,7 +231,9 @@ It is made for PHP and tested only with PHP.
 
 ## Help
 
-The most useful thing you can do is try it on a test server and tell us what went wrong. [Open an issue](https://github.com/fzihak/defyntra/issues) if something breaks. If you got past it, please [report it privately](SECURITY.md).
+The most useful thing you can do is try it on a test server and [tell us how it went](https://github.com/fzihak/defyntra/issues/new/choose). If you got past it, please [report it privately](SECURITY.md).
+
+Code, tests and better explanations are welcome too. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to start.
 
 A star helps the next person with a hacked site find this.
 
