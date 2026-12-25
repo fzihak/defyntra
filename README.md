@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Free and open source, for Linux servers that run WordPress, Laravel or plain PHP.</b><br>
-  <a href="#try-it">Try it</a> &nbsp;&nbsp; <a href="#what-it-cannot-do">Limits</a> &nbsp;&nbsp; <a href="docs/testing.md">Tests</a> &nbsp;&nbsp; <a href="docs/design.md">Design</a> &nbsp;&nbsp; <a href="#বাংলায়">বাংলা</a>
+  <a href="#try-it">Try it</a> &nbsp;&nbsp; <a href="#how-a-rewind-works">How it works</a> &nbsp;&nbsp; <a href="#commands">Commands</a> &nbsp;&nbsp; <a href="#what-it-cannot-do">Limits</a> &nbsp;&nbsp; <a href="#questions">Questions</a> &nbsp;&nbsp; <a href="#how-we-try-to-break-it">Tests</a>
 </p>
 
 <p align="center">
@@ -14,6 +14,8 @@
 > [!WARNING]
 > **Experimental.** Never used on a production site, and not reviewed by anyone outside the project. Try it on a test server, and keep your own backup on another machine.
 
+Someone broke into your website. The home page is defaced, there is a web shell in your uploads folder, and you do not know what else was changed. Defyntra tells you, and gives you one command to stop the attacker's code and one to put the site back as it was, without throwing away what your customers uploaded in the meantime.
+
 ## Why not just restore a backup?
 
 <img src="docs/images/compare.svg" width="100%" alt="Restoring last night's backup loses the photos customers uploaded today, and often the evidence. Rewinding with Defyntra keeps both.">
@@ -22,7 +24,15 @@
 
 <img src="docs/images/steps.svg" width="100%" alt="Watch spots changed files and web shells and tells you at once. Freeze stops PHP and records what the attacker was running. Rewind swaps clean files in, all in one step, after you say yes. Undo: the hacked copy is locked away, and you can go back to it.">
 
-This is a real rewind of a WordPress site with 4,128 files, [recorded on a test machine](ci/demo.sh). It took 3.3 seconds.
+Nothing is frozen or rewound behind your back. Defyntra watches and reports. You decide.
+
+## A real run
+
+A fresh WordPress site with 4,128 files, attacked and rewound [on a test machine](ci/demo.sh). It was noticed one second after the attack. The other times are how long each command took.
+
+<img src="docs/images/run.svg" width="100%" alt="The web shell was noticed after 1 second. The freeze took 0.1 seconds, the plan 0.8 seconds, and the rewind 3.3 seconds. You run the last three commands.">
+
+This is the plan it showed before touching anything:
 
 ```console
 $ sudo defyntra rewind
@@ -41,9 +51,42 @@ Keep: 3
 Nothing has been changed yet.
 ```
 
+## What it notices
+
+- **Files that can run code.** New, changed or deleted PHP and other active files. They are noticed as they are written, and a full comparison runs every 30 seconds.
+- **Web shells that delete themselves.** A copy is saved at once, so there is evidence even if the file is gone a moment later.
+- **Programs started by your site.** PHP that suddenly starts a shell or `curl` is reported, with its arguments.
+- **PHP hiding in images.** The content counts, not only the name. `photo.jpg` with PHP code inside is not a photo.
+
+You see incidents with `defyntra incidents`, and in Telegram if you want.
+
+## What a rewind does with each file
+
+| File | What happens |
+|---|---|
+| Changed or deleted since the clean snapshot | The clean version comes back |
+| New photo or document in an uploads folder | It stays |
+| New file with PHP code, or one that could run | Removed from the site, kept as evidence |
+| New file anywhere else | Removed from the site, kept as evidence |
+| The database | Not touched |
+
+## How a rewind works
+
+<img src="docs/images/swap.svg" width="100%" alt="Build: a clean copy is made beside the site, with the new photos. Check: every file is read again and compared before going live. Swap: both folders change places in one step of the kernel, and the hacked one is kept as evidence.">
+
+There is no moment without a site. If the server loses power halfway, you have either the old site or the new one, never a mixture. The attacker may keep changing files while this happens, so Defyntra never follows a link inside the site and never trusts a file name. The [design](docs/design.md) explains why.
+
 ## Try it
 
-On a test server with systemd, nftables and Go 1.25 or newer:
+You need:
+
+- Linux on x86-64 or ARM64, with systemd and nftables. CI runs on Ubuntu 24.04
+- PHP running as a systemd service, such as `php8.3-fpm`
+- Root access, so a VPS or your own server. Shared hosting does not work
+- Free disk space for a second copy of the site and its snapshots
+- No SELinux, which is not supported yet
+
+Build it on a test server with Go 1.25 or newer:
 
 ```sh
 git clone https://github.com/fzihak/defyntra && cd defyntra
@@ -75,27 +118,121 @@ sudo defyntra release                   # after you closed the hole
 
 **Normal programs:** mail and image tools started by the site are ignored. If your site starts others, add their names to `allowed_programs` in `/etc/defyntra/config.json` and restart the service. An allowed program is never reported, whatever it is used for.
 
-**Backups on another machine:** see [docs/backup.md](docs/backup.md).
+**Remove it:** `sudo packaging/uninstall.sh`. Snapshots and evidence stay, because they may be your only copy.
 
 </details>
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `status` | Is everything working? |
+| `snapshot` | Saves the present state as clean |
+| `deploy -- COMMAND` | Runs your update, then takes a snapshot |
+| `check` | Looks for changes now |
+| `incidents` | Lists what was noticed, or shows one in detail |
+| `freeze` | Records the evidence, stops PHP, blocks its outgoing connections |
+| `rewind` | Shows the plan. With `--apply PLAN` it carries it out |
+| `undo --yes` | Goes back to the state before the last rewind |
+| `release` | Ends the freeze |
+| `backup` | Copies everything to another machine |
+| `restore` | Rebuilds the site from that machine on a new server |
+
+`defyntra help` shows them all with their options.
+
+## If the attacker became root
+
+Then nothing on that server can be trusted, including Defyntra. That is what the backup on a second machine is for. The web server can add backups there but cannot delete or change old ones, not even as root. Defyntra tests this before every backup and refuses to continue if it is not true.
+
+It uses [restic](https://restic.net) and can include your MySQL or MariaDB database. [Set it up in a few minutes](docs/backup.md), and practise a restore once.
 
 ## What it cannot do
 
 - **Repair the database.** An admin user or a price that the attacker changed stays changed.
 - **Close the hole.** Update the site and change passwords before you release it.
-- **Stop an attacker who is already root.** Then you need the [separate backup](docs/backup.md) and a new server.
+- **Stop an attacker who is already root.** Then you need the separate backup and a new server.
 - **See everything.** An attack that stays inside PHP, without writing a file or starting a program, is missed.
 
 Please read the [full list](docs/limits.md) before you rely on it.
 
-## Help us break it
+## How we try to break it
 
-We cut the power of a virtual machine about 2,200 times for every change, kill Defyntra halfway through, and let attackers fight back while it works. That found real bugs, and [here is how we test](docs/testing.md).
+A tool that runs as root during an attack has to be tested like one.
 
-You will find others. [Open an issue](https://github.com/fzihak/defyntra/issues) if something breaks, or [report it privately](SECURITY.md) if you got past it. A star helps the next person with a hacked site find this.
+<img src="docs/images/torture.svg" width="100%" alt="About 2,200 power cuts on every change, in a virtual machine. 1,000 rounds of damage with kills at random moments, no file lost. 4,796 folder swaps by an attacker during 12 seconds of rewinds. An attacker with root tries to delete every backup, and fails.">
 
-## বাংলায়
+These tests found real bugs, such as a rewind that was reported as finished after a power cut when it was not. [Read how we test](docs/testing.md).
 
-তোমার website hack হলে Defyntra পরিষ্কার file ফিরিয়ে আনে, আর customer-দের upload করা ছবি রেখে দেয়। Hacker-এর file site থেকে সরে যায়, কিন্তু প্রমাণ হিসেবে থাকে। এটা free আর open source। এখনো পরীক্ষামূলক, তাই আগে test server-এ চালাও, আর আলাদা computer-এ নিজের backup রাখো। Rewind database ঠিক করে না।
+## Rules it never breaks
+
+1. If Defyntra fails, your site keeps running.
+2. No rewind without keeping the present state.
+3. It never writes into the live site.
+4. Only a person starts a freeze or a rewind.
+5. It opens no port and takes no commands from outside.
+
+It is written in Go with no dependencies outside the standard library. It sends nothing to us: there is no account and no telemetry.
+
+## Questions
+
+<details>
+<summary><b>Is this an antivirus or a firewall?</b></summary>
+<br>
+
+No. It does not block attacks and has no list of known malware. It knows how your site looked when it was clean, notices what changed, and brings that state back. Keep your firewall and your updates.
+
+</details>
+
+<details>
+<summary><b>What if my snapshot was already infected?</b></summary>
+<br>
+
+Then a rewind brings the infection back. Take the first snapshot of a fresh installation, or after you have checked the site. You can keep several and choose an older one with `rewind --to SNAPSHOT`.
+
+</details>
+
+<details>
+<summary><b>Will I lose orders?</b></summary>
+<br>
+
+A rewind changes only files. Orders in the database stay, and so does anything the attacker wrote there. Check admin users and prices yourself. Bringing back only the good changes of a database is something we [experiment with](lab/README.md), not a feature.
+
+</details>
+
+<details>
+<summary><b>What happens when I update WordPress?</b></summary>
+<br>
+
+An update from the dashboard changes code, so it is reported like an attack. Check the list and take a new snapshot. With `defyntra deploy -- COMMAND` the snapshot is taken for you.
+
+</details>
+
+<details>
+<summary><b>Can it protect several sites on one server?</b></summary>
+<br>
+
+Not yet. One installation protects one site. A freeze also stops PHP for other sites that use the same service.
+
+</details>
+
+<details>
+<summary><b>Does it work with Node.js, Python or Ruby?</b></summary>
+<br>
+
+It is made for PHP and tested only with PHP.
+
+</details>
+
+## What comes next
+
+- The same tests on two real servers, and with network failures
+- An alert from outside when the whole server goes down
+- Research: a rewind for the database that keeps the good orders. In the [lab](lab/README.md), 98 to 100 of 100 orders came back from a hacked WooCommerce shop. The others were set aside for a person to check, and none were lost
+
+## Help
+
+The most useful thing you can do is try it on a test server and tell us what went wrong. [Open an issue](https://github.com/fzihak/defyntra/issues) if something breaks. If you got past it, please [report it privately](SECURITY.md).
+
+A star helps the next person with a hacked site find this.
 
 <sub>Licensed under <a href="LICENSE">AGPL-3.0</a>.</sub>
