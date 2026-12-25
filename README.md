@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/hero.svg" width="100%" alt="Defyntra. Your site got hacked. Rewind it. A small online shop shows the word HACKED and has a web shell among its photos. The picture rewinds like a tape: the shop is back, the shell is gone, and all customer photos are still there.">
+  <img src="docs/images/hero.svg" width="100%" alt="Defyntra. Your site got hacked. Rewind it. A letter D made of dots, one for each file. Red dots spread and some dots vanish, then a line sweeps back and every dot returns. The white dots, uploaded by customers, stay.">
 </p>
 
 <p align="center">
@@ -18,9 +18,9 @@ Someone broke into your website. The home page is defaced, there is a web shell 
 
 ## Why not just restore a backup?
 
-<img src="docs/images/compare.svg" width="100%" alt="Restoring last night's backup loses the photos customers uploaded today, and often the evidence. Rewinding with Defyntra keeps both.">
+<img src="docs/images/compare.svg" width="100%" alt="A hacked site with changed files, missing files and five new uploads. After restoring last night\'s backup it is clean, but the uploads are lost. After a rewind with Defyntra it is clean and the uploads are kept.">
 
-## Four buttons
+## Four steps
 
 <img src="docs/images/steps.svg" width="100%" alt="Watch spots changed files and web shells and tells you at once. Freeze stops PHP and records what the attacker was running. Rewind swaps clean files in, all in one step, after you say yes. Undo: the hacked copy is locked away, and you can go back to it.">
 
@@ -72,7 +72,7 @@ You see incidents with `defyntra incidents`, and in Telegram if you want.
 
 ## How a rewind works
 
-<img src="docs/images/swap.svg" width="100%" alt="Build: a clean copy is made beside the site, with the new photos. Check: every file is read again and compared before going live. Swap: both folders change places in one step of the kernel, and the hacked one is kept as evidence.">
+<img src="docs/images/swap.svg" width="100%" alt="Build: a clean copy is made beside the site, with the new uploads. Check: every file is read again and compared before going live. Swap: both folders change places in one step of the kernel, and the hacked one is kept as evidence.">
 
 There is no moment without a site. If the server loses power halfway, you have either the old site or the new one, never a mixture. The attacker may keep changing files while this happens, so Defyntra never follows a link inside the site and never trusts a file name. The [design](docs/design.md) explains why.
 
