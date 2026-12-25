@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/hero.svg" width="100%" alt="Defyntra. Your site got hacked. Rewind it. A letter D made of dots, one for each file. Red dots spread and some dots vanish, then a line sweeps back and every dot returns. The white dots, uploaded by customers, stay.">
+  <img src="docs/images/hero.svg" width="100%" alt="Defyntra. Your site got hacked. Rewind it. A letter D made of dots, one for each file. Purple dots spread and some dots vanish, then a line sweeps back and every dot returns. The white dots, uploaded by customers, stay.">
 </p>
 
 <p align="center">
