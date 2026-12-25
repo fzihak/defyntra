@@ -1,5 +1,5 @@
 [Unit]
-Description=Defyntra website watcher
+Description=Defyntra server watcher
 Documentation=https://github.com/fzihak/defyntra
 After=network-online.target
 Wants=network-online.target

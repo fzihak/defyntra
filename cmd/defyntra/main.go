@@ -35,7 +35,7 @@ var (
 	userUmask int // for deploy commands, whose files the web server must be able to read
 )
 
-const usage = `Defyntra: watch, freeze and rewind a website. EXPERIMENTAL, see README.
+const usage = `Defyntra: self-healing security for Linux servers. EXPERIMENTAL, see README.
 
 Set up
   init --site DIR [--web-user www-data] [--content DIR]... [--unit NAME.service]...
