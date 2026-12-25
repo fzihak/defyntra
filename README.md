@@ -229,6 +229,12 @@ It is made for PHP and tested only with PHP.
 - An alert from outside when the whole server goes down
 - Research: a rewind for the database that keeps the good orders. In the [lab](lab/README.md), 98 to 100 of 100 orders came back from a hacked WooCommerce shop. The others were set aside for a person to check, and none were lost
 
+## Free, and how we plan to pay for it
+
+Defyntra will always be open source. Everything it does today stays free, and protection and rewind will never move behind a paywall.
+
+Later we plan to offer paid services around it, such as a hosted dashboard and managed backups. You will never need them to protect or recover your site.
+
 ## Help
 
 The most useful thing you can do is try it on a test server and [tell us how it went](https://github.com/fzihak/defyntra/issues/new/choose). If you got past it, please [report it privately](SECURITY.md).
