@@ -67,6 +67,9 @@ func Save(stateDir string, st *store.Store, items []Item) error {
 	return fsx.WriteJSON(path(stateDir), State{version, time.Now().UTC(), items})
 }
 
+// Size is how much Keep would store.
+func (i *Item) Size() int { return len(i.raw) }
+
 // Keep stores the content of a file that was just read.
 func Keep(st *store.Store, i *Item) error {
 	if i.raw == nil || i.Object != "" {
@@ -207,4 +210,15 @@ func CanLogIn(i Item) bool {
 // Plural names many things of an area.
 func Plural(area string) string {
 	return map[string]string{"user": "users", "ssh-settings": "SSH settings files", "startup": "startup files", "web-settings": "web server settings files"}[area]
+}
+
+// Ordinary reports whether an item only switches a service of an installed
+// package on or off. These are watched, but would hide the rest of the list.
+func (i Item) Ordinary() bool {
+	if i.Area == "cron" && strings.HasSuffix(i.Name, "/.placeholder") {
+		return true
+	}
+	to, link := strings.CutPrefix(i.Value, "link ")
+	return i.Area == "service" && link && filepath.Clean(to) == to &&
+		(to == "/dev/null" || strings.HasPrefix(to, "/usr/lib/systemd/") || strings.HasPrefix(to, "/lib/systemd/"))
 }

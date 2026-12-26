@@ -339,7 +339,8 @@ func (r *reader) spool() {
 		for _, n := range names {
 			p := filepath.Join(d, n)
 			fi, err := os.Lstat(r.root + p)
-			if err != nil || fi.IsDir() || n == ".SEQ" {
+			if err != nil || fi.IsDir() || n == ".SEQ" || strings.HasPrefix(n, "tmp.") {
+				// tmp. is a file that crontab is still writing. cron never runs it.
 				continue
 			}
 			web := n == r.web

@@ -114,7 +114,7 @@ func TestHostileHome(t *testing.T) {
 		go func() { done <- Read(r, "www-data") }()
 		select {
 		case now := <-done:
-			if got := texts(Diff(old, now)); !strings.Contains(got, want) || strings.ContainsAny(got, "\x1b\xff") {
+			if got := texts(Diff(old, now)); !strings.Contains(got, want) || strings.Contains(got, "\x1b") || strings.Contains(got, "\xff") {
 				t.Errorf("%s: want %s\n got %q", name, want, got)
 			}
 		case <-time.After(20 * time.Second):

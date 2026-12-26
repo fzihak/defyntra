@@ -53,7 +53,7 @@ func serverState(c *config.Config, st *store.Store, accept string) error {
 // printServer prints everything that is short enough to read, and counts the rest.
 func printServer(items []server.Item) {
 	for _, a := range server.Areas {
-		n := 0
+		n, hidden := 0, 0
 		for _, i := range items {
 			if i.Area != a {
 				continue
@@ -65,7 +65,14 @@ func printServer(items []server.Item) {
 					continue // counted below
 				}
 			}
+			if i.Ordinary() {
+				hidden++
+				continue
+			}
 			fmt.Println(" ", i)
+		}
+		if hidden > 0 {
+			fmt.Printf("  %d more that belong to installed packages\n", hidden)
 		}
 		switch a {
 		case "user", "ssh-settings", "startup", "web-settings":

@@ -28,11 +28,12 @@ packaging/install.sh "$1"
 defyntra init --site $S --content uploads --unit "$FPM"
 sed -i 's/"interval_seconds": 30/"interval_seconds": 5/' /etc/defyntra/config.json
 defyntra snapshot
-systemctl enable --now defyntra
+systemctl enable --now defyntra; systemctl restart "$FPM" nginx
 defyntra status | grep "NOT WATCHED" || fail "status does not say that the server is not watched"
 
 say "a person looks at the list and approves it"
 defyntra server | tee /tmp/list
+[ "$(wc -l < /tmp/list)" -lt 100 ] || fail "the list is too long to read"
 grep -qF "$(ssh-keygen -lf /tmp/good.pub | cut -d' ' -f2) in /home/sam/.ssh/authorized_keys" /tmp/list || fail "the key is not listed as ssh-keygen shows it"
 grep -q "sam" /tmp/list && grep -q "/etc/cron.d/" /tmp/list && grep -q "TCP 22 by root" /tmp/list || fail "list is incomplete"
 ID=$(grep -oP -- '--accept \K\w+' /tmp/list)

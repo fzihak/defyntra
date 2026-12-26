@@ -71,9 +71,15 @@ func (w *Watcher) CheckServer(now bool) (*Incident, error) {
 
 // keep stores the new version of each file, before an attacker removes it.
 func (w *Watcher) keep(inc *Incident) {
+	const most = 10 << 20 // the owner of a home could fill the disk
+	total := 0
 	for _, f := range inc.Findings {
 		if f.Server.New == nil {
 			continue
+		}
+		if total += f.Server.New.Size(); total > most {
+			inc.Note = "some files were not copied as evidence: too large"
+			break
 		}
 		if free, err := fsx.Free(w.c.StateDir); err != nil || free < minFree {
 			inc.Note = "some files were not copied as evidence: too little disk space"
