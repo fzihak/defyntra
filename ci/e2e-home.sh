@@ -23,7 +23,7 @@ say "set up"
 packaging/install.sh "$1"
 defyntra init --site $S --content uploads --unit "$FPM" | tee /tmp/init
 grep -q "web user: alice" /tmp/init || fail "did not notice that PHP runs as alice"
-grep -q "authorized_keys" /tmp/init || fail "no warning about the rest of the home directory"
+grep -q "defyntra server" /tmp/init || fail "no warning about the rest of the home directory"
 defyntra snapshot
 sed -i 's/"interval_seconds": 30/"interval_seconds": 5/' /etc/defyntra/config.json
 systemctl enable --now defyntra; sleep 2

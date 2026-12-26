@@ -214,6 +214,15 @@ func (w *Watcher) tick(ctx context.Context) bool {
 		began := time.Now()
 		inc, err = w.Check()
 		w.fullTime = time.Since(began)
+		// Independent of the site: neither may hide the other.
+		if time.Since(w.serverAt) > w.c.Interval()-time.Second {
+			w.serverAt = time.Now()
+			found, serr := w.CheckServer(false)
+			if found != nil {
+				log.Print(found.Text(20))
+			}
+			err = errors.Join(err, serr)
+		}
 		unlock()
 	}
 	if err != nil {

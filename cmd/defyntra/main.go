@@ -25,6 +25,7 @@ import (
 	"github.com/fzihak/defyntra/internal/notify"
 	"github.com/fzihak/defyntra/internal/offsite"
 	"github.com/fzihak/defyntra/internal/rewind"
+	"github.com/fzihak/defyntra/internal/server"
 	"github.com/fzihak/defyntra/internal/store"
 	"github.com/fzihak/defyntra/internal/tree"
 	"github.com/fzihak/defyntra/internal/watch"
@@ -41,6 +42,8 @@ Set up
   init --site DIR [--web-user www-data] [--content DIR]... [--unit NAME.service]...
   snapshot [--note TEXT] [--accept]   save the present state as clean
   deploy -- COMMAND [ARGS]            run your deploy, then take a snapshot
+  server [--accept ID]                show users, SSH keys, cron jobs, services and
+                                      ports, or what changed; accept saves them as clean
   test-alert                          send a test message to Telegram
 
 Look (changes nothing on the site)
@@ -223,12 +226,22 @@ func command(args []string) error {
 			return err
 		}
 		inc, err := w.Check()
-		if inc != nil {
-			fmt.Print(inc.Text(50))
-		} else if err == nil {
+		found, serr := w.CheckServer(true)
+		for _, i := range []*watch.Incident{inc, found} {
+			if i != nil {
+				fmt.Print(i.Text(50))
+			}
+		}
+		if err = errors.Join(err, serr); err == nil && inc == nil && found == nil {
 			fmt.Println("Nothing new.")
 		}
 		return err
+	case "server":
+		accept := fs.String("accept", "", "")
+		if err := parse(0); err != nil {
+			return err
+		}
+		return serverState(c, st, *accept)
 	case "release":
 		if err := parse(0); err != nil {
 			return err
@@ -312,8 +325,8 @@ func initialize(fs *flag.FlagSet, parse func(int) error, path string) error {
 			c.WebUser = owner.Username
 		}
 		fmt.Printf(`NOTE: %s can change the folder above this site.
-  Defyntra only protects the site folder. After a hack, also check the rest of
-  the home directory: .ssh/authorized_keys, .bashrc and "crontab -l".
+  A rewind only restores the site folder. "defyntra server" shows SSH keys, cron
+  jobs and startup files of that user, but you must clean them yourself.
 `, owner.Username)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -332,7 +345,7 @@ func initialize(fs *flag.FlagSet, parse func(int) error, path string) error {
 	if len(c.FreezeUnits) == 0 {
 		fmt.Println("WARNING: no PHP service found. Set freeze_units, or freeze cannot stop site code.")
 	}
-	fmt.Println("Next: make sure the site is clean, then run: defyntra snapshot")
+	fmt.Println("Next: make sure the site is clean, then run: defyntra snapshot\nThen look at the rest of the server: defyntra server")
 	return nil
 }
 
@@ -464,7 +477,7 @@ func doRewind(c *config.Config, st *store.Store, to, apply string, live bool) er
 		fmt.Printf("Done. The previous state, including all evidence, is kept in %s\n", s.Other)
 	}
 	warn(s)
-	fmt.Println("Files are back, but the way in is probably still open, and the database was not touched.\nBefore you run \"defyntra release\": update the site, change passwords and keys, and check the database for new admin users.")
+	fmt.Println("Files are back, but the way in is probably still open, and the database was not touched.\nBefore you run \"defyntra release\": update the site, change passwords and keys, run \"defyntra server\" to look for ways back in, and check the database for new admin users.")
 	return nil
 }
 
@@ -527,6 +540,16 @@ func incidents(c *config.Config, number string) error {
 				if p := f.Program; p != nil {
 					fmt.Printf("%s pid %d, parent %d, user %d: %q\n", p.Time.Format("15:04:05.000"), p.PID, p.Parent, p.UID, p.Args)
 				}
+				if s := f.Server; s != nil {
+					for _, x := range []struct {
+						when string
+						item *server.Item
+					}{{"before", s.Old}, {"now", s.New}} {
+						if x.item != nil && x.item.Object != "" {
+							fmt.Printf("%s %s: %s\n", x.when, x.item, filepath.Join(c.StateDir, "objects", x.item.Object[:2], x.item.Object))
+						}
+					}
+				}
 				if f.Evidence != "" {
 					fmt.Printf("evidence %s: %s\n", f.Change.Path, filepath.Join(c.StateDir, "objects", f.Evidence[:2], f.Evidence))
 				}
@@ -547,6 +570,18 @@ func status(c *config.Config, st *store.Store) error {
 		fmt.Println("Snapshots: none. NOT PROTECTED. Run: defyntra snapshot")
 	} else {
 		fmt.Printf("Snapshots: %d, newest %s\n", len(ids), ids[len(ids)-1])
+	}
+	switch state, err := server.Load(c.StateDir); {
+	case errors.Is(err, server.ErrNone):
+		fmt.Println("Server:    NOT WATCHED. Run: defyntra server")
+	case err != nil:
+		return err
+	default:
+		s := "as it was"
+		if n := len(server.Diff(state.Items, server.Read("", c.WebUser))); n > 0 {
+			s = fmt.Sprintf("%d DIFFERENCE(S). Run: defyntra server", n)
+		}
+		fmt.Printf("Server:    %s, saved %s\n", s, state.Saved.Format("2006-01-02 15:04:05 MST"))
 	}
 	all, err := watch.Incidents(c)
 	if err != nil {

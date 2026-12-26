@@ -17,6 +17,7 @@ import (
 	"github.com/fzihak/defyntra/internal/config"
 	"github.com/fzihak/defyntra/internal/fsx"
 	"github.com/fzihak/defyntra/internal/instant"
+	"github.com/fzihak/defyntra/internal/server"
 	"github.com/fzihak/defyntra/internal/store"
 	"github.com/fzihak/defyntra/internal/tree"
 )
@@ -28,6 +29,7 @@ type Finding struct {
 	Change   tree.Change      `json:"change,omitzero"`
 	Evidence string           `json:"evidence,omitempty"` // object that holds a copy of the file
 	Program  *instant.Program `json:"program,omitempty"`
+	Server   *server.Change   `json:"server,omitempty"` // outside the site
 }
 
 // Incident is a group of findings from one check.
@@ -89,6 +91,10 @@ type Watcher struct {
 	fullTime time.Duration        // how long the last check took
 	health   health
 	lastInc  time.Time
+
+	serverAt   time.Time       // when the server was last checked
+	serverOnce map[string]bool // seen once, reported if still there next time
+	serverRoot string          // only for tests
 }
 
 // New returns a watcher that continues where the last one stopped.
@@ -302,6 +308,10 @@ func (i *Incident) Text(limit int) string {
 		}
 		if f.Program != nil { // arguments may hold passwords, so they stay on the server
 			fmt.Fprintf(&b, "[%s] program %q: %s\n", f.Level, f.Program.Name, f.Why)
+			continue
+		}
+		if f.Server != nil {
+			fmt.Fprintf(&b, "[%s] %s: %s\n", f.Level, f.Server.Item(), f.Why)
 			continue
 		}
 		fmt.Fprintf(&b, "[%s] %s: %s\n", f.Level, f.Change.Path, f.Why)
