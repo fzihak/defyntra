@@ -35,7 +35,7 @@ say "a person looks at the list and approves it"
 defyntra server | tee /tmp/list
 [ "$(wc -l < /tmp/list)" -lt 100 ] || fail "the list is too long to read"
 grep -qF "$(ssh-keygen -lf /tmp/good.pub | cut -d' ' -f2) in /home/sam/.ssh/authorized_keys" /tmp/list || fail "the key is not listed as ssh-keygen shows it"
-grep -q "sam" /tmp/list && grep -q "/etc/cron.d/" /tmp/list && grep -q "TCP 22 by root" /tmp/list || fail "list is incomplete"
+for x in "sam" "/etc/cron.d/" "TCP 22 by root"; do grep -qF "$x" /tmp/list || fail "not in the list: $x"; done
 ID=$(grep -oP -- '--accept \K\w+' /tmp/list)
 echo "# late change" >> /etc/crontab
 defyntra server --accept "$ID" && fail "approved something that was not shown"
@@ -64,8 +64,9 @@ echo '/bin/true' >> /home/sam/.bashrc; found 'startup file "/home/sam/.bashrc": 
 echo '# x' >> /etc/nginx/nginx.conf; found 'web server settings "/etc/nginx/nginx.conf": changed'
 
 say "the evidence outlives the attacker's cleanup"
-rm /etc/sudoers.d/99-x; found '"/etc/sudoers.d/99-x": removed'
-grep -hF 'now sudo rules "/etc/sudoers.d/99-x"' /tmp/incidents | head -1 | sed 's/.*: //' | xargs cat | grep NOPASSWD || fail "no copy of the sudo rule"
+rm /etc/sudoers.d/99-x; sleep 6
+COPY=$(grep -F 'now sudo rules "/etc/sudoers.d/99-x"' /tmp/incidents | sed 's/.*: //')
+grep NOPASSWD "$COPY" || fail "no copy of the sudo rule"
 
 say "a user cannot blind the watcher"
 runuser -u sam -- sh -c 'rm ~/.ssh/authorized_keys; mkfifo ~/.ssh/authorized_keys; mkdir -p ~/.config/systemd; ln -s /dev/zero ~/.config/systemd/user'

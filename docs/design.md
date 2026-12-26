@@ -35,6 +35,18 @@ It does hold `CAP_NET_ADMIN`, which Linux requires for these events.
 
 To prevent floods, checks caused by events use at most about a tenth of the time, programs are grouped for 30 seconds, and repeated ones are listed once an hour.
 
+## Watching the rest of the server
+
+An attacker who got in often leaves a way back that is not in the site. `defyntra server` lists the usual places. A person reads the list and approves it with its ID, so what was shown is what is saved. The watcher then compares the server with that list at every regular check.
+
+It only reads and reports. Undoing a change to users or `sudo` rules automatically could lock the owner out.
+
+Home directories may belong to the attacker. A file is opened with `O_PATH` first, so its type is known before anything is read: a pipe cannot block the check, and a device is never opened. There are limits for the size of a file, the number of files and the whole check. Whatever cannot be read becomes an entry that says so, and is therefore reported. The system's own folders are read first, so a home directory full of data cannot hide them.
+
+A line of `authorized_keys` that Defyntra does not understand is reported as well, because `sshd` may understand it. Password hashes are not stored, only a short digest that shows whether one changed.
+
+Two things must be seen in two checks before they are reported, because harmless programs cause them for a moment: open ports, and web server settings, which certbot edits during a renewal. Units that snapd replaces with every automatic update are recognised by their exact form.
+
 ## Rewind
 
 1. Compare the site with a snapshot and show the plan. The plan has an ID that covers every restore and removal. Applying needs that ID, so what you approved is what happens.
