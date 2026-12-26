@@ -92,9 +92,10 @@ type Watcher struct {
 	health   health
 	lastInc  time.Time
 
-	serverAt   time.Time       // when the server was last checked
-	serverOnce map[string]bool // seen once, reported if still there next time
-	serverRoot string          // only for tests
+	serverAt    time.Time       // when the server was last checked
+	serverOnce  map[string]bool // seen once, reported if still there next time
+	serverWaits map[string]int  // checks in a row in which something of this area waited
+	serverRoot  string          // only for tests
 }
 
 // New returns a watcher that continues where the last one stopped.

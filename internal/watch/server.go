@@ -35,14 +35,17 @@ func (w *Watcher) CheckServer(now bool) (*Incident, error) {
 	for _, k := range last {
 		seen[k] = true
 	}
+	// Somebody could use another port for every check, and never be seen twice.
+	waits := map[string]int{}
 	present := map[string]bool{}
 	var fresh []Finding
 	changes := server.Diff(state.Items, server.Read(w.serverRoot, w.c.WebUser))
 	for i := range changes {
 		c := &changes[i]
 		k := c.Key()
-		if !seen[k] && c.Waits() && !now && !w.serverOnce[k] {
+		if !seen[k] && c.Waits() && !now && !w.serverOnce[k] && w.serverWaits[c.Item().Area] < 2 {
 			once[k] = true
+			waits[c.Item().Area] = w.serverWaits[c.Item().Area] + 1
 			continue
 		}
 		present[k] = true
@@ -50,7 +53,7 @@ func (w *Watcher) CheckServer(now bool) (*Incident, error) {
 			fresh = append(fresh, Finding{Level: c.Level(), Why: c.What, Server: c})
 		}
 	}
-	w.serverOnce = once
+	w.serverOnce, w.serverWaits = once, waits
 	var inc *Incident
 	if len(fresh) > 0 {
 		highFirst(fresh)

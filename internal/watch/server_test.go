@@ -82,4 +82,13 @@ func TestCheckServer(t *testing.T) {
 	check("")
 	check(`web server settings "/etc/nginx/nginx.conf": added`)
 	check("")
+	port := func(hex string) {
+		put("/proc/net/tcp", "h\n 0: 00000000:"+hex+" 0:0 0A 0:0 00:0 0 33 0 1\n")
+	}
+	port("1001")
+	check("")
+	port("1002")
+	check("")
+	port("1003")
+	check("TCP 4099") // another port each time does not hide it
 }

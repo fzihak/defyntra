@@ -45,7 +45,7 @@ Home directories may belong to the attacker. A file is opened with `O_PATH` firs
 
 A line of `authorized_keys` that Defyntra does not understand is reported as well, because `sshd` may understand it. Password hashes are not stored, only a short digest that shows whether one changed.
 
-Two things must be seen in two checks before they are reported, because harmless programs cause them for a moment: open ports, and web server settings, which certbot edits during a renewal. Units that snapd replaces with every automatic update are recognised by their exact form.
+Two things must be seen in two checks before they are reported, because harmless programs cause them for a moment: open ports, and web server settings, which certbot edits during a renewal. Something different in three checks in a row is reported too, so changing it all the time does not hide it. Units that snapd replaces with every automatic update are recognised by their exact form.
 
 ## Rewind
 
