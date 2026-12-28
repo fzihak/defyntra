@@ -36,7 +36,7 @@ Nothing is frozen or rewound behind your back. Defyntra watches and reports. You
 
 ## What it protects today
 
-This is an early version. It watches the whole server, but a rewind only restores the site.
+This is an early version. It watches your site and the usual ways back into the server. A rewind only restores the site.
 
 | On your server | |
 |---|---|
