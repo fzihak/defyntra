@@ -36,13 +36,13 @@ Nothing is frozen or rewound behind your back. Defyntra watches and reports. You
 
 ## What it protects today
 
-This is the first version, and it does not cover the whole server yet.
+This is an early version. It watches the whole server, but a rewind only restores the site.
 
 | On your server | |
 |---|---|
 | The files of one PHP site, and the programs it starts | Protected |
 | That site and its MySQL or MariaDB database, copied to a second machine | [Backup](docs/backup.md) and restore on a new server |
-| SSH keys, users, `sudo` rules, cron jobs, services and open ports | Next |
+| SSH keys, users, `sudo` rules, cron jobs, services and open ports | Watched, not restored |
 | Several sites on one server | Planned |
 | Apps in Node.js or Python | Planned |
 
@@ -81,6 +81,7 @@ Nothing has been changed yet.
 - **Web shells that delete themselves.** A copy is saved at once, so there is evidence even if the file is gone a moment later.
 - **Programs started by your site.** PHP that suddenly starts a shell or `curl` is reported, with its arguments.
 - **PHP hiding in images.** The content counts, not only the name. `photo.jpg` with PHP code inside is not a photo.
+- **Ways back in.** New SSH keys, users, `sudo` rules, cron jobs, services, startup files, web server settings and open ports. You approve a list once, and changes to it are reported.
 
 You see incidents with `defyntra incidents`, and in Telegram if you want.
 
@@ -113,8 +114,8 @@ You need:
 Download it on a test server. On ARM64, change `amd64` to `arm64` in the first line:
 
 ```sh
-F=defyntra-v0.1.0-linux-amd64
-U=https://github.com/fzihak/defyntra/releases/download/v0.1.0
+F=defyntra-v0.2.0-linux-amd64
+U=https://github.com/fzihak/defyntra/releases/download/v0.2.0
 curl -fLO "$U/$F.tar.gz" -fLO "$U/SHA256SUMS"
 sha256sum --check --ignore-missing SHA256SUMS   # must say OK
 tar -xzf "$F.tar.gz" && cd "$F"
@@ -127,6 +128,7 @@ Set it up:
 sudo defyntra init --site /var/www/your-site
 sudo defyntra snapshot                  # only when you are sure the site is clean
 sudo systemctl enable --now defyntra    # start watching
+sudo defyntra server                    # read the list, then approve it with the ID it shows
 ```
 
 When you are hacked:
@@ -136,6 +138,7 @@ sudo defyntra incidents
 sudo defyntra freeze
 sudo defyntra rewind                    # shows the plan, changes nothing
 sudo defyntra rewind --apply PLAN
+sudo defyntra server                    # did the attacker leave a way back in?
 sudo defyntra release                   # after you closed the hole
 ```
 
@@ -146,7 +149,7 @@ sudo defyntra release                   # after you closed the hole
 GitHub builds the files from the public code and signs a record of it. Check it with the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify defyntra-v0.1.0-linux-amd64.tar.gz --repo fzihak/defyntra
+gh attestation verify defyntra-v0.2.0-linux-amd64.tar.gz --repo fzihak/defyntra
 ```
 
 To build it yourself, you need Go 1.25 or newer:
@@ -181,6 +184,7 @@ sudo packaging/install.sh ./defyntra
 | `snapshot` | Saves the present state as clean |
 | `deploy -- COMMAND` | Runs your update, then takes a snapshot |
 | `check` | Looks for changes now |
+| `server` | Lists users, SSH keys, cron jobs, services and ports, or what changed |
 | `incidents` | Lists what was noticed, or shows one in detail |
 | `freeze` | Records the evidence, stops PHP, blocks its outgoing connections |
 | `rewind` | Shows the plan. With `--apply PLAN` it carries it out |
@@ -200,7 +204,7 @@ It uses [restic](https://restic.net) and can include your MySQL or MariaDB datab
 ## What it cannot do
 
 - **Repair the database.** An admin user or a price that the attacker changed stays changed.
-- **Watch the whole server.** A new SSH key, user or cron job is not noticed yet.
+- **Remove ways back in.** A new SSH key, user or cron job is reported, but you must remove it yourself.
 - **Close the hole.** Update the site and change passwords before you release it.
 - **Stop an attacker who is already root.** Then you need the separate backup and a new server.
 - **See everything.** An attack that stays inside PHP, without writing a file or starting a program, is missed.
@@ -277,7 +281,6 @@ Not yet. Today it is made for PHP and tested only with PHP. Node.js and Python a
 
 ## What comes next
 
-- **Server Watch:** notice new SSH keys, users, `sudo` rules, cron jobs, services and open ports
 - Several sites on one server, then apps that are not PHP
 - Safe Face, Prove-it Heal and Badge
 - The same tests on two real servers, and with network failures

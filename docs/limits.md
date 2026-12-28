@@ -3,7 +3,7 @@
 Read this before you trust it with anything.
 
 - **Rewind does not touch the database.** If the attacker changed prices or added an admin user, that stays. A backup holds the whole database as it was at one moment; keeping only the good changes since then is [research](../lab/), not a feature.
-- **It protects one site, and only watches the rest of the server.** `defyntra server` (after version 0.1.0) reports new users, SSH keys, `sudo` rules, cron jobs, services, startup files, web server settings and open TCP ports. It does not undo them. Version 0.1.0 does not notice them at all.
+- **It protects one site, and only watches the rest of the server.** `defyntra server` reports new users, SSH keys, `sudo` rules, cron jobs, services, startup files, web server settings and open TCP ports. It does not undo them.
 - The server check runs every 30 seconds, so something that is added and removed in between is missed. Changed programs in `/usr`, UDP ports, kernel modules, containers and users from LDAP are not checked. An attacker with root can hide from it, or approve their own changes.
 - Installing or updating software changes some of these places too. Look at the list with `defyntra server` and accept it.
 - **It does not close the hole.** Update the site and change passwords before you release it.
